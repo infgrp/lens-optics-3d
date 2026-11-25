@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D 광학 실험실 — 렌즈와 거울</title>
+<style>
+  :root { --fg:#e8ecf5; --dim:#8d97ad; --accent:#7fd4ff; --panel:rgba(10,14,26,.82); --line:rgba(255,255,255,.09); }
+  body.light { --fg:#1d2433; --dim:#5d667a; --accent:#1b7fb3; --panel:rgba(255,255,255,.9); --line:rgba(0,0,0,.1); }
+  html,body { margin:0; height:100%; background:#0a0f1c; color:var(--fg);
+    font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif; overflow:hidden; }
+  body.light { background:#f3f5f9; }
+  canvas { display:block; }
+  #hud { position:fixed; left:14px; top:12px; max-height:calc(100% - 90px); overflow:auto; display:flex; flex-direction:column; gap:8px; }
+  body.nopanel #hud, body.nopanel .lil-gui.root { display:none; }
+  .card { width:290px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:11px 13px;
+    font-size:13px; line-height:1.55; backdrop-filter:blur(6px); }
+  .card h1 { font-size:15px; margin:0 0 6px; font-weight:700; }
+  .card h2 { font-size:13px; margin:8px 0 2px; font-weight:700; color:var(--accent); }
+  .row { display:flex; justify-content:space-between; gap:8px; }
+  .row span:first-child { color:var(--dim); }
+  .row b { font-weight:600; font-variant-numeric:tabular-nums; text-align:right; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; margin:4px 4px 0 0; border:1px solid var(--line); }
+  .real { background:rgba(255,170,60,.18); } .virt { background:rgba(110,150,255,.18); }
+  .note { color:var(--dim); font-size:12px; margin-top:8px; border-top:1px solid var(--line); padding-top:7px; }
+  .snell { font-size:12px; font-variant-numeric:tabular-nums; background:rgba(127,212,255,.08); border-radius:8px; padding:5px 8px; margin-top:4px; }
+  .k1 { color:#ff6b6b; } .k2 { color:#3ddc84; } .k3 { color:#5aa9ff; } .kb { color:#ffd43b; }
+  body.light .k1 { color:#c92a2a; } body.light .k2 { color:#2b8a3e; } body.light .k3 { color:#1c5fd1; } body.light .kb { color:#d9480f; }
+  #views { position:fixed; left:50%; bottom:12px; transform:translateX(-50%); display:flex; gap:7px;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:7px 9px; backdrop-filter:blur(6px); }
+  #views button { background:transparent; color:var(--fg); border:1px solid var(--line); border-radius:8px;
+    padding:6px 12px; font-size:13px; cursor:pointer; font-family:inherit; }
+  #views button:hover { border-color:var(--accent); }
+  #hint { position:fixed; right:16px; bottom:16px; color:var(--dim); font-size:12px; text-align:right; }
+  .lbl { display:inline-block; color:#e6ecff; font-size:13px; font-weight:700; pointer-events:none; white-space:nowrap; transform:translateY(-13px);
+    text-shadow:0 0 4px #0a0f1c, 0 0 2px #0a0f1c, 0 0 1px #0a0f1c; }
+  body.light .lbl { color:#1d2433; text-shadow:0 0 4px #fff, 0 0 2px #fff, 0 0 1px #fff; }
+  .lbl.small { font-size:11px; font-weight:500; opacity:.85; }
+  .lbl.below { transform:translateY(13px); }
+  .lbl.angle { font-size:12px; font-weight:600; color:#ffe08a; transform:translate(8px,-20px); }
+  .lbl.angle.l { transform:translate(calc(-100% - 8px),-20px); }
+  body.light .lbl.angle { color:#a15c00; }
+  .lbl.k1 { color:#ff6b6b; } .lbl.k2 { color:#3ddc84; } .lbl.k3 { color:#5aa9ff; } .lbl.kb { color:#ffd43b; }
+  body.light .lbl.k1 { color:#c92a2a; } body.light .lbl.k2 { color:#2b8a3e; } body.light .lbl.k3 { color:#1c5fd1; } body.light .lbl.kb { color:#d9480f; }
+  .lil-gui { --font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif; --font-size:12px; --widget-height:22px; --name-width:46%; }
+  .lil-gui.root { top:12px !important; right:14px !important; max-height:calc(100% - 80px); overflow:auto; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud"></div>
+<div id="views">
+  <button data-view="side">옆에서 (교과서 그림)</button>
+  <button data-view="persp">비스듬히</button>
+  <button data-view="top">위에서</button>
+  <button data-view="source">광원 쪽에서</button>
+  <button data-view="screen">스크린 뒤에서</button>
+  <button id="panelBtn">패널 숨기기 (H)</button>
+</div>
+<div id="hint">스크린을 마우스로 끌면 광축을 따라 움직인다<br>드래그: 회전 · 휠: 확대 · 오른쪽 드래그: 이동</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import GUI from 'three/addons/libs/lil-gui.module.min.js';
+
+/* ==================================================================
+   매개변수
+================================================================== */
+const MODES = ['광학 기구 하나', '렌즈 비교 (볼록·오목)', '거울 비교 (오목·볼록)'];
+const P = {
+  mode: MODES[0],
+  shape: '양볼록', cmpA: '양볼록', cmpB: '양오목', cmpMA: '오목거울', cmpMB: '볼록거울',
+  R: 7, n: 1.52, aperture: 2.6, halfCut: false, apex: 60, white: true, f1: 10, f2: 2.5, twoStars: true,
+  source: '평행광 다발', pattern: '원형 다발', density: 3, beamR: 2.0, tilt: 0,
+  srcDist: 14, srcH: 0, objDist: 12, objH: 1.4,
+  rayY: 1.5, rayZ: 0, rayPitch: 0, rayYaw: 0,
+  colorMode: '방위각', dispersion: 1.5,
+  screen: true, screenX: 7, stopAtScreen: true,
+  virtual: true, markers: true, normals: true, ticks: true, aberr: true,
+  lineW: 2, theme: '어두운 배경', autoRotate: false,
+};
+/* 렌즈: s = [R1 부호, R2 부호] (곡률중심이 오른쪽이면 +)   거울: sign = 곡률중심 쪽 (−: 빛이 오는 쪽 = 오목) */
+const SHAPES = {
+  '양볼록': { kind: 'lens', s: [1, -1] }, '평볼록': { kind: 'lens', s: [1, Infinity] },
+  '양오목': { kind: 'lens', s: [-1, 1] }, '평오목': { kind: 'lens', s: [-1, Infinity] },
+  '오목거울': { kind: 'mirror', type: 'sphere', sign: -1 },
+  '오목거울(포물면)': { kind: 'mirror', type: 'parab', sign: -1 },
+  '볼록거울': { kind: 'mirror', type: 'sphere', sign: 1 },
+  '평면거울': { kind: 'mirror', type: 'plane', sign: 0 },
+  '프리즘': { kind: 'prism' },
+  '망원경(케플러식)': { kind: 'scope', type: 'kepler' },
+  '망원경(갈릴레이식)': { kind: 'scope', type: 'galilei' },
+};
+/* 백색광의 일곱 빛깔: 파장(μm)과 코시 식 n(λ) = n + k·B(1/λ² − 1/λ_D²) */
+const SPECTRUM = [[0.70, '빨강', 0xff2a2a], [0.62, '주황', 0xff8c1a], [0.58, '노랑', 0xffd83a], [0.53, '초록', 0x2fdc5a],
+                  [0.47, '파랑', 0x2f8bff], [0.44, '남색', 0x5b4cff], [0.40, '보라', 0xa040ff]];
+const nOfLambda = l => P.n + P.dispersion * 0.0042 * (1 / (l * l) - 1 / (0.5876 * 0.5876));
+const SOURCES = ['평행광 다발', '점광원 다발', '물체 + 광선 다발', '물체 + 주요 광선 3개', '광선 하나'];
+const XSTART = -18, XEND = 26;
+
+const THEMES = {
+  '어두운 배경': { bg: 0x0a0f1c, floor: 0x080c16, grid1: 0x24304c, grid2: 0x131a2c, axis: 0xd6def0, tick: 0x7d89a6,
+    outline: 0x8fdcff, rim: 0xbfeaff, rimK: 0.85, screen: 0x23304a, screenEdge: 0x8aa0d0, mono: 0xffc857, normal: 0xa7b3cc,
+    mirrorLine: 0xe9eef7, best: 0xffd43b,
+    k: [0xff6b6b, 0x3ddc84, 0x5aa9ff], wave: [[1, .27, .22], [.25, .95, .42], [.38, .55, 1]], light: 0.58, glass: 0xeef9ff },
+  '밝은 배경(빔프로젝터)': { bg: 0xf3f5f9, floor: 0xe9edf3, grid1: 0xb9c1d0, grid2: 0xd9dee8, axis: 0x232a3a, tick: 0x6b7488,
+    outline: 0x13709f, rim: 0x3f93c2, rimK: 0.45, screen: 0xc9d1e0, screenEdge: 0x56627c, mono: 0xd9480f, normal: 0x5d667a,
+    mirrorLine: 0x2b3245, best: 0xd9480f,
+    k: [0xd62828, 0x1f9e4b, 0x1f5fd1], wave: [[.86, .1, .1], [.05, .6, .16], [.14, .26, .9]], light: 0.42, glass: 0xdff2fb },
+};
+let TH = THEMES[P.theme];
+
+/* ==================================================================
+   렌더러 · 장면
+================================================================== */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.localClippingEnabled = true;
+document.body.appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(innerWidth, innerHeight);
+Object.assign(labelRenderer.domElement.style, { position: 'fixed', top: 0, left: 0, pointerEvents: 'none' });
+document.body.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotateSpeed = 0.6;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(6, 12, 10); scene.add(key);
+const rimL = new THREE.DirectionalLight(0xbfe0ff, 1.0); rimL.position.set(-10, 4, -12); scene.add(rimL);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+let grid = null;
+
+const halfPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);   // 반 자르기: z>0 쪽을 잘라낸다
+
+const dotTex = (() => {   // 가장자리가 또렷한 작은 원(빛 번짐 없음)
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+
+/* CSS2DRenderer가 바깥 div의 transform을 덮어쓰므로, 모양·위치 보정은 안쪽 div에 준다 */
+function label(text, cls = '') {
+  const wrap = document.createElement('div'), el = document.createElement('div');
+  el.className = 'lbl ' + cls; el.innerHTML = text; wrap.appendChild(el);
+  return new CSS2DObject(wrap);
+}
+
+/* 선 재질 (빛 번짐 없는 또렷한 선) */
+let lineMats = [];
+function lineMat(opts = {}) {
+  const m = new LineMaterial({ vertexColors: true, linewidth: P.lineW, transparent: true, depthWrite: false, toneMapped: false, ...opts });
+  m.resolution.set(innerWidth, innerHeight); lineMats.push(m); return m;
+}
+function segs(pos, col, mat) {
+  const g = new LineSegmentsGeometry(); g.setPositions(pos); g.setColors(col);
+  const l = new LineSegments2(g, mat); if (mat.dashed) l.computeLineDistances(); return l;
+}
+const C = hex => new THREE.Color(hex);
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/* ==================================================================
+   광학 기구 정보
+================================================================== */
+const sagOf = (R, r) => !isFinite(R) ? 0 : R - Math.sign(R) * Math.sqrt(Math.max(0, R * R - r * r));
+
+function elemInfo(shape, Rr = P.R, apert = P.aperture) {
+  const S = SHAPES[shape];
+  const a = Math.min(apert, 0.92 * Rr);
+  if (S.kind === 'scope') return scopeInfo(S.type);
+  if (S.kind === 'lens') {
+    const [k1, k2] = S.s;
+    const R1 = k1 * Rr, R2 = k2 === Infinity ? Infinity : k2 * Rr;
+    const s1a = sagOf(R1, a), s2a = sagOf(R2, a), convex = k1 > 0;
+    const d = convex ? Math.max(0.22, 0.1 + s1a - s2a) : 0.3;
+    const S1 = { xv: -d / 2, R: R1 }, S2 = { xv: d / 2, R: R2 };
+    const xe1 = S1.xv + s1a, xe2 = S2.xv + s2a;
+    return { kind: 'lens', shape, S1, S2, a, d, xe1, xe2, xh: (xe1 + xe2) / 2, conv: convex, holderOut: a + 0.28, out: 1, xFront: S1.xv };
+  }
+  if (S.kind === 'prism') {
+    // 꼭지각 A인 삼각기둥: 꼭짓점이 위, 무게중심이 원점, z 방향으로 길이 D
+    const A = THREE.MathUtils.degToRad(P.apex), Ls = 4.6, H = Ls * Math.cos(A / 2), hb = Ls * Math.sin(A / 2), D = 4;
+    const yt = 2 * H / 3, yb = -H / 3, apexP = V3(0, yt, 0);
+    const nL = V3(-Math.cos(A / 2), Math.sin(A / 2), 0), nR = V3(Math.cos(A / 2), Math.sin(A / 2), 0);
+    const planes = [{ n: nL, c: nL.dot(apexP) }, { n: nR, c: nR.dot(apexP) }, { n: V3(0, -1, 0), c: -yb },
+                    { n: V3(0, 0, 1), c: D / 2 }, { n: V3(0, 0, -1), c: D / 2 }];
+    return { kind: 'prism', shape, A, H, hb, D, yt, yb, planes, a: 1.3, conv: false, out: 1, xFront: 0, yFront: 0.4, startX: -9 };
+  }
+  const plane = S.type === 'plane';
+  const Rs = plane ? Infinity : S.sign * P.R;
+  const zf = S.type === 'parab' ? r => S.sign * r * r / (2 * P.R) : plane ? () => 0 : r => sagOf(Rs, r);
+  const dz = S.type === 'parab' ? r => S.sign * r / P.R : plane ? () => 0 : r => Math.sign(Rs) * r / Math.sqrt(Math.max(1e-9, Rs * Rs - r * r));
+  return { kind: 'mirror', shape, type: S.type, plane, sign: S.sign, Rs, a, zf, dz, xe: zf(a), T: 0.16, conv: S.sign < 0, out: -1, xFront: 0 };
+}
+
+/* 망원경: 대물렌즈(초점거리 f1)와 접안렌즈(f2)를 두 초점이 겹치도록 놓는다 (무한 초점계) */
+function scopeInfo(type) {
+  const n = P.n, f2 = Math.min(P.f2, P.f1 * 0.6);
+  // 얇은 양볼록·양오목 렌즈의 초점거리 f ≈ R / (2(n−1)) 에서 곡률반지름을 정한다
+  const R1 = 2 * (n - 1) * P.f1, R2 = 2 * (n - 1) * f2;
+  const E1 = elemInfo('양볼록', R1, Math.min(P.aperture, 0.4 * R1));
+  const E2 = elemInfo(type === 'kepler' ? '양볼록' : '양오목', R2, Math.min(1.3, 0.8 * R2));
+  const p1 = paraxial(E1, n), p2 = paraxial(E2, n);
+  const x1 = -6, F1 = x1 + p1.H2 + p1.f;                 // 대물렌즈의 상 쪽 초점 F₁′
+  const x2 = F1 - (p2.H1 - p2.f);                        // 접안렌즈의 물체 쪽 초점 F₂ 를 F₁′ 에 맞춤
+  return { kind: 'scope', type, shape: type === 'kepler' ? '케플러식 망원경' : '갈릴레이식 망원경',
+    parts: [{ E: E1, x0: x1, px: p1, name: '대물렌즈' }, { E: E2, x0: x2, px: p2, name: '접안렌즈' }],
+    F1, x1, x2, f1: p1.f, f2: p2.f, a: E1.a, conv: true, out: 1, xFront: x1 + E1.S1.xv, startX: -17 };
+}
+
+/* 근축(가우스) 광학 */
+function paraxial(E, n) {
+  if (E.kind === 'prism' || E.kind === 'scope') return { f: Infinity, H1: 0, H2: 0 };
+  if (E.kind === 'mirror') { const f = E.plane ? Infinity : E.conv ? P.R / 2 : -P.R / 2; return { f, H1: 0, H2: 0 }; }
+  const c1 = isFinite(E.S1.R) ? 1 / E.S1.R : 0, c2 = isFinite(E.S2.R) ? 1 / E.S2.R : 0;
+  const f = 1 / ((n - 1) * (c1 - c2 + (n - 1) * E.d * c1 * c2 / n));
+  return { f, H1: E.S1.xv - f * (n - 1) * E.d * c2 / n, H2: E.S2.xv - f * (n - 1) * E.d * c1 / n };
+}
+/* 상 쪽 초점의 x (렌즈: F′,  거울: F) */
+const focusX = (E, px) => E.kind === 'prism' || E.kind === 'scope' ? NaN : E.kind === 'lens' ? px.H2 + px.f : -px.f;
+function imageOf(E, px, xs, ys) {
+  const so = (E.kind === 'lens' ? px.H1 : 0) - xs;
+  if (Math.abs(so - px.f) < 1e-3) return { inf: true, so };
+  const si = 1 / (1 / px.f - 1 / so), m = -si / so;
+  return { inf: false, so, si, m, x: E.kind === 'lens' ? px.H2 + si : -si, y: m * ys, real: si > 0 };
+}
+
+/* ==================================================================
+   광선 추적
+================================================================== */
+function hitSphere(o, d, xv, R) {
+  if (!isFinite(R)) {
+    if (Math.abs(d.x) < 1e-9) return null;
+    const t = (xv - o.x) / d.x; if (t < 1e-6) return null;
+    return { p: o.clone().addScaledVector(d, t), n: V3(1, 0, 0) };
+  }
+  const c = V3(xv + R, 0, 0);
+  const oc = o.clone().sub(c), b = d.dot(oc), disc = b * b - (oc.lengthSq() - R * R);
+  if (disc < 0) return null;
+  const sq = Math.sqrt(disc);
+  let best = null;
+  for (const t of [-b - sq, -b + sq]) {
+    if (t < 1e-6) continue;
+    const p = o.clone().addScaledVector(d, t);
+    if (!best || Math.abs(p.x - xv) < Math.abs(best.x - xv)) best = p;
+  }
+  return best ? { p: best, n: best.clone().sub(c).normalize() } : null;
+}
+/* 포물면 x = s·(y²+z²)/(2R) 과의 교점 */
+function hitParab(o, d, E) {
+  const k = E.sign / (2 * P.R);                         // x = k (y² + z²)
+  const A = -k * (d.y * d.y + d.z * d.z), B = d.x - 2 * k * (o.y * d.y + o.z * d.z), Cq = o.x - k * (o.y * o.y + o.z * o.z);
+  let ts = [];
+  if (Math.abs(A) < 1e-12) ts = [-Cq / B];
+  else { const disc = B * B - 4 * A * Cq; if (disc < 0) return null; const s = Math.sqrt(disc); ts = [(-B - s) / (2 * A), (-B + s) / (2 * A)]; }
+  ts = ts.filter(t => t > 1e-6).sort((a, b) => a - b);
+  for (const t of ts) {
+    const p = o.clone().addScaledVector(d, t);
+    if (Math.hypot(p.y, p.z) <= E.a + 1e-6) return { p, n: V3(1, -2 * k * p.y, -2 * k * p.z).normalize() };
+  }
+  return null;
+}
+
+/* 스넬 법칙(벡터형). N은 입사광 쪽을 향하도록 맞춘다 */
+function refract(d, nrm, n1, n2) {
+  const N = nrm.clone(); let ci = -N.dot(d);
+  if (ci < 0) { N.negate(); ci = -ci; }
+  const eta = n1 / n2, k = 1 - eta * eta * (1 - ci * ci);
+  if (k < 0) return { tir: true, N };
+  const out = d.clone().multiplyScalar(eta).addScaledVector(N, eta * ci - Math.sqrt(k)).normalize();
+  return { d: out, N, ti: Math.acos(Math.min(1, ci)), tr: Math.acos(Math.min(1, -N.dot(out))) };
+}
+
+function tracePrism(E, res, o, d, n) {
+  const { pts, ev } = res;
+  // 볼록 다면체에 들어가는 점: 안으로 향하는 면들 중 가장 늦은 교점
+  let tE = -Infinity, tX = Infinity, nE = null;
+  for (const pl of E.planes) {
+    const den = pl.n.dot(d), num = pl.c - pl.n.dot(o);
+    if (Math.abs(den) < 1e-12) { if (num < 0) return finish(E, res, o, d); continue; }
+    const t = num / den;
+    if (den < 0) { if (t > tE) { tE = t; nE = pl.n; } } else if (t < tX) tX = t;
+  }
+  if (!nE || tE >= tX || tE < 1e-6) return finish(E, res, o, d);
+  let p = o.clone().addScaledVector(d, tE);
+  pts.push(p); res.h1 = p;
+  const r1 = refract(d, nE, 1, n);
+  if (r1.tir) { res.blocked = true; return res; }
+  ev.push({ p, N: r1.N, n1: 1, n2: n, ti: r1.ti, tr: r1.tr });
+  let dir = r1.d;
+  for (let bounce = 0; bounce < 8; bounce++) {
+    let tm = Infinity, nX = null;
+    for (const pl of E.planes) {
+      const den = pl.n.dot(dir); if (den <= 1e-12) continue;
+      const t = (pl.c - pl.n.dot(p)) / den; if (t > 1e-7 && t < tm) { tm = t; nX = pl.n; }
+    }
+    if (!nX) { res.blocked = true; return res; }
+    const q = p.clone().addScaledVector(dir, tm); pts.push(q);
+    const r2r = refract(dir, nX, n, 1);
+    if (r2r.tir) {                                    // 전반사: 안에서 반사하고 계속 진행
+      const ci = dir.dot(nX);
+      ev.push({ p: q, N: nX.clone().negate(), reflect: true, tirIn: true, ti: Math.acos(Math.min(1, ci)), tr: Math.acos(Math.min(1, ci)) });
+      dir = dir.clone().addScaledVector(nX, -2 * ci).normalize(); p = q; res.tir = true; continue;
+    }
+    ev.push({ p: q, N: r2r.N, n1: n, n2: 1, ti: r2r.ti, tr: r2r.tr });
+    res.thru = true; res.exitP = q; res.exitD = r2r.d;
+    return finish(E, res, q, r2r.d);
+  }
+  res.blocked = true; return res;
+}
+
+function trace(E, o, d, n) {
+  const pts = [o.clone()], ev = [];
+  const r2 = p => Math.hypot(p.y, p.z);
+  const res = { pts, ev, thru: false, exitP: null, exitD: null, hit: null, blocked: false, h1: null };
+  if (E.kind === 'prism') return tracePrism(E, res, o, d, n);
+
+  if (E.kind === 'mirror') {
+    const h = E.type === 'parab' ? hitParab(o, d, E) : hitSphere(o, d, 0, E.Rs);
+    if (!h || r2(h.p) > E.a) return finish(E, res, o, d);          // 거울 바깥으로 지나감
+    pts.push(h.p); res.h1 = h.p;
+    const N = h.n.clone(); if (N.dot(d) > 0) N.negate();
+    const ci = -N.dot(d);
+    const out = d.clone().addScaledVector(N, 2 * ci).normalize();  // 반사: d' = d − 2(d·N)N
+    ev.push({ p: h.p, N, reflect: true, ti: Math.acos(Math.min(1, ci)), tr: Math.acos(Math.min(1, ci)) });
+    res.thru = true; res.exitP = h.p; res.exitD = out;
+    return finish(E, res, h.p, out);
+  }
+
+  if (E.kind === 'scope') {
+    // 대물렌즈 → 접안렌즈 차례로 통과. 경통 밖으로 빠지는 광선은 렌즈 면에서 막힌다
+    let q = o, dir = d;
+    for (const part of E.parts) {
+      const r = lensPass(part.E, q, dir, n, res, part.x0);
+      if (r.state === 'blocked') { res.blocked = true; return res; }
+      if (r.state === 'miss') {
+        if (dir.x > 1e-9) pts.push(q.clone().addScaledVector(dir, (part.E.xh + part.x0 - q.x) / dir.x));
+        res.blocked = true; return res;
+      }
+      q = r.p; dir = r.d;
+    }
+    res.thru = true; res.exitP = q; res.exitD = dir;
+    return finish(E, res, q, dir);
+  }
+
+  const r = lensPass(E, o, d, n, res, 0);
+  if (r.state === 'miss') return finish(E, res, o, d);
+  if (r.state === 'blocked') { res.blocked = true; return res; }
+  res.thru = true; res.exitP = r.p; res.exitD = r.d;
+  return finish(E, res, r.p, r.d);
+}
+/* 렌즈 한 장(광축 위 x0 위치)을 지나기: 'ok' | 'miss'(렌즈 밖으로 지나감) | 'blocked' */
+function lensPass(E, o, d, n, res, x0) {
+  const { pts, ev } = res, r2 = p => Math.hypot(p.y, p.z);
+  const h1 = hitSphere(o, d, E.S1.xv + x0, E.S1.R);
+  if (!h1 || r2(h1.p) > E.a) {
+    if (Math.abs(d.x) > 1e-9) {
+      const t = (E.xh + x0 - o.x) / d.x;
+      if (t > 0) { const ph = o.clone().addScaledVector(d, t); if (r2(ph) <= E.holderOut) { pts.push(ph); return { state: 'blocked' }; } }
+    }
+    return { state: 'miss' };
+  }
+  pts.push(h1.p); if (!res.h1) res.h1 = h1.p;
+  const r1 = refract(d, h1.n, 1, n);
+  if (r1.tir) return { state: 'blocked' };
+  ev.push({ p: h1.p, N: r1.N, n1: 1, n2: n, ti: r1.ti, tr: r1.tr });
+  const h2 = hitSphere(h1.p, r1.d, E.S2.xv + x0, E.S2.R);
+  if (!h2 || r2(h2.p) > E.a + 1e-6) { if (h2) pts.push(h2.p); return { state: 'blocked' }; }
+  pts.push(h2.p);
+  const r2r = refract(r1.d, h2.n, n, 1);
+  if (r2r.tir) { res.tir = true; return { state: 'blocked' }; }
+  ev.push({ p: h2.p, N: r2r.N, n1: n, n2: 1, ti: r2r.ti, tr: r2r.tr });
+  return { state: 'ok', p: h2.p, d: r2r.d };
+}
+const screenWorldX = E => E.out * P.screenX;
+function finish(E, res, p, d) {
+  let end = null;
+  if (P.screen && P.stopAtScreen && Math.abs(d.x) > 1e-6) {
+    const t = (screenWorldX(E) - p.x) / d.x;
+    if (t > 1e-6) {
+      const e = p.clone().addScaledVector(d, t);
+      if (Math.abs(e.y) < SCREEN_HALF() && Math.abs(e.z) < SCREEN_HALF()) { end = e; res.hit = e; }
+    }
+  }
+  if (!end) {
+    const t = d.x > 1e-6 ? (XEND - p.x) / d.x : d.x < -1e-6 ? (XSTART - 2 - p.x) / d.x : 12;
+    end = p.clone().addScaledVector(d, Math.min(t, 40));
+  }
+  res.pts.push(end);
+  return res;
+}
+
+/* 비교 모드에서 두 광학대가 겹치지 않도록 |y| ≤ B 띠 안으로 선분을 자른다 */
+const single = () => P.mode === MODES[0];
+const BAND = () => single() ? 5.2 : 4.3;
+const SCREEN_HALF = () => single() ? 4.5 : 4.1;
+function clipY(a, b, B) {
+  let t0 = 0, t1 = 1; const dy = b.y - a.y;
+  for (const [p, q] of [[-dy, a.y + B], [dy, B - a.y]]) {
+    if (Math.abs(p) < 1e-12) { if (q < 0) return null; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  return [a.clone().lerp(b, t0), a.clone().lerp(b, t1)];
+}
+
+/* ==================================================================
+   빛 다발 표본 / 광원
+================================================================== */
+function pattern(kind, N) {
+  const out = [];
+  if (kind === '원형 다발') {
+    out.push({ u: 0, v: 0 });
+    for (let i = 1; i <= N; i++) { const m = 6 * i; for (let j = 0; j < m; j++) { const ph = (j + (i % 2 ? 0 : .5)) / m * Math.PI * 2; out.push({ u: i / N * Math.cos(ph), v: i / N * Math.sin(ph) }); } }
+  } else if (kind === '격자') {
+    for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) { const u = i / N, v = j / N; if (u * u + v * v <= 1.0001) out.push({ u, v }); }
+  } else if (kind === '부채꼴(한 평면)') {
+    for (let i = -2 * N; i <= 2 * N; i++) out.push({ u: i / (2 * N), v: 0 });
+  } else if (kind === '슬릿(z 방향 한 줄)') {      // 분광기의 슬릿처럼 프리즘 모서리와 나란한 한 줄
+    for (let i = -2 * N; i <= 2 * N; i++) out.push({ u: 0, v: i / (2 * N) });
+  } else {
+    for (let i = -2 * N; i <= 2 * N; i++) { out.push({ u: i / (2 * N), v: 0 }); if (i) out.push({ u: 0, v: i / (2 * N) }); }
+  }
+  return out.map(s => ({ ...s, rho: Math.hypot(s.u, s.v), phi: Math.atan2(s.v, s.u) }));
+}
+
+/* 광선 목록: {o, d, color, rho, tag}   tag: 0 = 광선 하나, 1·2·3 = 주요 광선 */
+function emitRays(B) {
+  const E = B.E, px = B.px, rays = [], front = V3(E.xFront, E.yFront || 0, 0);
+  const XS = E.startX ?? XSTART;
+  // 프리즘에는 초점이 없으므로 '주요 광선'은 물체 다발로 대신한다
+  const SRC = E.kind === 'prism' && P.source.includes('주요') ? '물체 + 광선 다발'
+            : E.kind === 'scope' && P.source.startsWith('물체') ? '평행광 다발' : P.source;
+  if (E.kind === 'scope' && SRC === '평행광 다발') {
+    // 별(아주 먼 점광원)에서 오는 평행광. '별 두 개'면 광축 위 별 + 기울어진 별
+    const stars = P.twoStars ? [[0, TH.mono, 0], [P.tilt, TH.k[2], 1]] : [[P.tilt, TH.mono, 0]];
+    for (const [deg, hex, star] of stars) {
+      const th = THREE.MathUtils.degToRad(deg), dir = V3(Math.cos(th), Math.sin(th), 0);
+      const e1 = V3(-Math.sin(th), Math.cos(th), 0), e2 = V3(0, 0, 1);
+      const back = (front.x - XS) / Math.cos(th);
+      for (const s of pattern(P.pattern, P.density))
+        rays.push({ o: front.clone().addScaledVector(dir, -back).addScaledVector(e1, P.beamR * s.u).addScaledVector(e2, P.beamR * s.v),
+                    d: dir.clone(), color: C(hex), rho: s.rho, star, th });
+    }
+    return rays;
+  }
+  const mono = C(TH.mono);
+  const azColor = s => s.rho < 1e-6 ? (P.theme.startsWith('밝') ? C(0x222222) : C(0xffffff))
+    : new THREE.Color().setHSL(((s.phi / (Math.PI * 2)) + 1) % 1, 0.9, TH.light);
+  const colOf = s => P.colorMode === '단색' ? mono : azColor(s);
+
+  if (SRC === '평행광 다발') {
+    const th = THREE.MathUtils.degToRad(P.tilt), dir = V3(Math.cos(th), Math.sin(th), 0);
+    const e1 = V3(-Math.sin(th), Math.cos(th), 0), e2 = V3(0, 0, 1);
+    const back = (front.x - XS) / Math.cos(th);
+    for (const s of pattern(P.pattern, P.density))
+      rays.push({ o: front.clone().addScaledVector(dir, -back).addScaledVector(e1, P.beamR * s.u).addScaledVector(e2, P.beamR * s.v), d: dir.clone(), color: colOf(s), rho: s.rho });
+  } else if (SRC === '점광원 다발' || SRC === '물체 + 광선 다발') {
+    const obj = SRC !== '점광원 다발';
+    const srcs = obj ? [[V3(-P.objDist, P.objH, 0), 0.08], [V3(-P.objDist, 0, 0), 0.52]] : [[V3(-P.srcDist, P.srcH, 0), null]];
+    const aim = Math.min(P.beamR, E.a * 0.97);
+    for (const [o, hue] of srcs) for (const s of pattern(P.pattern, P.density)) {
+      const tgt = V3(front.x, aim * s.u, aim * s.v);
+      const c = hue !== null && P.colorMode !== '파장(색수차)' ? new THREE.Color().setHSL(hue, 0.9, TH.light) : colOf(s);
+      rays.push({ o: o.clone(), d: tgt.sub(o).normalize(), color: c, rho: s.rho });
+    }
+  } else if (SRC === '물체 + 주요 광선 3개') {
+    const tip = V3(-P.objDist, P.objH, 0);
+    // 이 점 Q를 지나는(또는 Q를 향하는) 직선, 진행 방향은 +x
+    const through = Q => (Q.x > tip.x ? Q.clone().sub(tip) : tip.clone().sub(Q)).normalize();
+    const lens = E.kind === 'lens';
+    rays.push({ o: tip.clone(), d: V3(1, 0, 0), color: C(TH.k[0]), tag: 1 });
+    rays.push({ o: tip.clone(), d: through(V3(0, 0, 0)), color: C(TH.k[1]), tag: 2 });   // 렌즈 중심 / 거울 중심(꼭짓점) O
+    if (E.plane) {   // 평면거울: 초점이 없으므로 ③은 거울 아래쪽으로 가는 아무 광선
+      rays.push({ o: tip.clone(), d: V3(0, -0.6 * E.a, 0).sub(tip).normalize(), color: C(TH.k[2]), tag: 3 });
+    } else {
+      const Q3 = lens ? V3(px.H1 - px.f, 0, 0) : V3(-px.f, 0, 0);   // F
+      rays.push({ o: tip.clone(), d: through(Q3), color: C(TH.k[2]), tag: 3, Q: Q3 });
+    }
+  } else {   // 광선 하나: 기구 앞면 위치의 (rayY, rayZ)를 지나는 광선
+    const p = THREE.MathUtils.degToRad(P.rayPitch), y = THREE.MathUtils.degToRad(P.rayYaw);
+    const d = V3(Math.cos(p) * Math.cos(y), Math.sin(p), Math.cos(p) * Math.sin(y)).normalize();
+    const tgt = V3(E.xFront, P.rayY, P.rayZ);
+    rays.push({ o: tgt.clone().addScaledVector(d, -(tgt.x - XS) / d.x), d, color: C(TH.mono), tag: 0 });
+  }
+  return rays;
+}
+
+/* ==================================================================
+   구면수차 분석: 광축 위의 광원에서 나온 다발이 실제로 어디에 모이는가
+================================================================== */
+function analyzeAberration(B, exits) {
+  if (exits.length < 3) return null;
+  const xs = [];
+  let marg = null, maxRho = -1;
+  for (const e of exits) {
+    const q = e.d.y * e.d.y + e.d.z * e.d.z;
+    if (q < 1e-12 || e.rho < 1e-6) continue;
+    const t = -(e.p.y * e.d.y + e.p.z * e.d.z) / q, x = e.p.x + t * e.d.x;   // 광축에 가장 가까워지는 곳
+    xs.push(x);
+    if (e.rho > maxRho) { maxRho = e.rho; marg = x; }
+  }
+  if (!xs.length) return null;
+  const parX = P.source === '평행광 다발' ? focusX(B.E, B.px) : (B.img && !B.img.inf ? B.img.x : null);
+  let lo = Math.min(...xs), hi = Math.max(...xs);
+  if (parX !== null) { lo = Math.min(lo, parX); hi = Math.max(hi, parX); }
+  const pad = 0.15 * (hi - lo) + 0.2;
+  let best = { x: lo, rms: Infinity };
+  const rmsAt = x => {
+    let s = 0, k = 0;
+    for (const e of exits) { if (Math.abs(e.d.x) < 1e-6) continue; const t = (x - e.p.x) / e.d.x; const y = e.p.y + t * e.d.y, z = e.p.z + t * e.d.z; s += y * y + z * z; k++; }
+    return Math.sqrt(s / Math.max(1, k));
+  };
+  for (let i = 0; i <= 600; i++) { const x = lo - pad + (hi - lo + 2 * pad) * i / 600, r = rmsAt(x); if (r < best.rms) best = { x, rms: r }; }
+  return { parX, marg, best, lo: Math.min(...xs), hi: Math.max(...xs) };
+}
+
+/* 망원경 측정: 들어오는 각 → 나가는 각, 다발 굵기, 눈을 둘 곳(사출동) */
+function measureScope(B, exits) {
+  const E = B.E, out = { stars: [] };
+  for (const star of [0, 1]) {
+    const ex = exits.filter(e => e.star === star); if (!ex.length) continue;
+    const chief = ex.reduce((a, b) => (b.rho < a.rho ? b : a));
+    const angOut = Math.atan2(chief.d.y, chief.d.x);
+    // 나가는 다발의 지름: 다발에 수직인 방향으로 잰 폭
+    const nrm = V3(-chief.d.y, chief.d.x, 0);
+    let lo = Infinity, hi = -Infinity, zl = Infinity, zh = -Infinity;
+    for (const e of ex) { const v = e.p.dot(nrm); lo = Math.min(lo, v); hi = Math.max(hi, v); zl = Math.min(zl, e.p.z); zh = Math.max(zh, e.p.z); }
+    out.stars.push({ star, angIn: ex[0].th, angOut, width: Math.max(hi - lo, zh - zl), chief });
+  }
+  // 사출동: 기울어진 별의 중심 광선이 광축과 만나는 곳 (거기서 모든 별빛 다발이 겹친다)
+  const tilted = out.stars.find(s => Math.abs(s.angIn) > 1e-4);
+  if (tilted && Math.abs(tilted.chief.d.y) > 1e-6) {
+    const c = tilted.chief, t = -c.p.y / c.d.y;
+    out.pupilX = c.p.x + t * c.d.x; out.pupilReal = t > 0;
+  }
+  return out;
+}
+
+/* ==================================================================
+   광학대 — 비교 모드에서는 두 개를 위아래로
+================================================================== */
+let benches = [];
+function disposeGroup(g) {
+  if (!g) return;
+  g.traverse(o => {
+    if (o.isCSS2DObject) o.element.remove();
+    o.geometry?.dispose();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.userData.dead = true; m.dispose(); });
+  });
+  g.removeFromParent();
+}
+
+function gridSurface(NU, NV, fn) {
+  const pos = [], nor = [], idx = [];
+  for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) { const { p, n } = fn(i / NU, j / NV); pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); }
+  const V = k => V3(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]);
+  const a0 = (NU >> 1) * (NV + 1) + (NV >> 1);
+  const flip = V(a0 + NV + 1).sub(V(a0)).cross(V(a0 + 1).sub(V(a0))).dot(V3(nor[3 * a0], nor[3 * a0 + 1], nor[3 * a0 + 2])) < 0;
+  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
+    const a = i * (NV + 1) + j, b = a + NV + 1, c = b + 1, d = a + 1;
+    if (!flip) idx.push(a, b, d, b, c, d); else idx.push(a, d, b, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx); return g;
+}
+/* 축대칭 곡면 x = f(r) — 해석적 법선 */
+function revolve(f, df, a, outSign, NU = 40) {
+  return gridSurface(NU, 128, (u, v) => {
+    const r = a * u, ph = v * Math.PI * 2, c = Math.cos(ph), s = Math.sin(ph);
+    const n = V3(1, -df(r) * c, -df(r) * s).normalize(); if (n.x * outSign < 0) n.negate();
+    return { p: V3(f(r), r * c, r * s), n };
+  });
+}
+function rimSurface(x0, x1, a) {
+  return gridSurface(1, 128, (u, v) => {
+    const ph = v * Math.PI * 2, c = Math.cos(ph), s = Math.sin(ph);
+    return { p: V3(x0 + (x1 - x0) * u, a * c, a * s), n: V3(0, c, s) };
+  });
+}
+function polyline(points, color) {
+  const pos = [], col = [], c = C(color);
+  for (let i = 0; i < points.length - 1; i++) { pos.push(...points[i].toArray(), ...points[i + 1].toArray()); col.push(...c.toArray(), ...c.toArray()); }
+  return { pos, col };
+}
+function circleX(x, r, color, n = 128) {
+  const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2; pts.push(V3(x, r * Math.cos(a), r * Math.sin(a))); }
+  return polyline(pts, color);
+}
+function mergeLines(list) { return { pos: list.flatMap(l => l.pos), col: list.flatMap(l => l.col) }; }
+
+/* 유리 가장자리를 또렷하게: 시선과 면이 비스듬할수록 진해지는 프레넬 테두리 */
+function rimMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { col: { value: C(TH.rim) }, k: { value: TH.rimK } },
+    vertexShader: `#include <clipping_planes_pars_vertex>
+      varying vec3 vN; varying vec3 vV;
+      void main(){ vec4 mvPosition = modelViewMatrix*vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mvPosition.xyz);
+        gl_Position = projectionMatrix*mvPosition;
+        #include <clipping_planes_vertex>
+      }`,
+    fragmentShader: `#include <clipping_planes_pars_fragment>
+      uniform vec3 col; uniform float k; varying vec3 vN; varying vec3 vV;
+      void main(){
+        #include <clipping_planes_fragment>
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.6);
+        gl_FragColor = vec4(col, clamp(f * k + 0.05, 0.0, 1.0));
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, clipping: true,
+    clippingPlanes: P.halfCut ? [halfPlane] : [],
+  });
+}
+
+function buildLens(B, E = B.E, x0 = 0, px = B.px, name = null) {
+  const g = new THREE.Group(); g.position.x = x0; B.g.add(g);
+  const clip = P.halfCut ? [halfPlane] : [];
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: TH.glass, metalness: 0, roughness: 0.04, transmission: 1, ior: P.n, thickness: E.conv ? E.d * 1.4 : 1.2,
+    attenuationColor: new THREE.Color(0x5fb8cf), attenuationDistance: 2.4,
+    clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 2.2,
+    side: THREE.DoubleSide, depthWrite: false, clippingPlanes: clip,
+  });
+  const rim = rimMaterial();
+  const f1 = r => E.S1.xv + sagOf(E.S1.R, r), f2 = r => E.S2.xv + sagOf(E.S2.R, r);
+  const d1 = r => isFinite(E.S1.R) ? Math.sign(E.S1.R) * r / Math.sqrt(E.S1.R ** 2 - r * r) : 0;
+  const d2 = r => isFinite(E.S2.R) ? Math.sign(E.S2.R) * r / Math.sqrt(E.S2.R ** 2 - r * r) : 0;
+  for (const geo of [revolve(f1, d1, E.a, -1), revolve(f2, d2, E.a, 1), rimSurface(E.xe1, E.xe2, E.a)]) {
+    g.add(new THREE.Mesh(geo, glass)); g.add(new THREE.Mesh(geo, rim));
+  }
+  // 렌즈 단면 윤곽선(z = 0 평면)과 앞뒤 가장자리 원
+  const prof = [];
+  for (let i = 0; i <= 80; i++) { const y = -E.a + 2 * E.a * i / 80; prof.push(V3(f1(Math.abs(y)), y, 0)); }
+  for (let i = 0; i <= 80; i++) { const y = E.a - 2 * E.a * i / 80; prof.push(V3(f2(Math.abs(y)), y, 0)); }
+  prof.push(prof[0]);
+  const L = mergeLines([polyline(prof, TH.outline), circleX(E.xe1, E.a, TH.outline), circleX(E.xe2, E.a, TH.outline)]);
+  g.add(segs(L.pos, L.col, lineMat({ linewidth: Math.max(1.5, P.lineW * 0.9), opacity: 0.95 })));
+  // 렌즈 테(조리개)
+  const ring = new THREE.Mesh(new THREE.RingGeometry(E.a + 0.03, E.holderOut, 128, 1),
+    new THREE.MeshStandardMaterial({ color: 0x7d8aa6, metalness: 0.85, roughness: 0.3, side: THREE.DoubleSide, clippingPlanes: clip }));
+  ring.rotation.y = Math.PI / 2; ring.position.x = E.xh; g.add(ring);
+  const lb = label(`${name || E.shape + ' 렌즈'} <span style="font-weight:400;opacity:.75">f = ${px.f.toFixed(2)}</span>`);
+  lb.position.set(E.xh, E.holderOut + 0.35, 0); g.add(lb);
+}
+
+function buildMirror(B) {
+  const E = B.E, g = new THREE.Group(); B.g.add(g);
+  const clip = P.halfCut ? [halfPlane] : [];
+  const silver = new THREE.MeshPhysicalMaterial({ color: 0xe6ebf2, metalness: 1, roughness: 0.04, envMapIntensity: 1.7,
+    clearcoat: 0.6, side: THREE.DoubleSide, clippingPlanes: clip });
+  const backM = new THREE.MeshStandardMaterial({ color: 0x3a4256, metalness: 0.4, roughness: 0.6, side: THREE.DoubleSide, clippingPlanes: clip });
+  const fb = r => E.zf(r) + E.T;
+  g.add(new THREE.Mesh(revolve(E.zf, E.dz, E.a, -1, 48), silver));          // 반사면(빛이 오는 쪽)
+  g.add(new THREE.Mesh(revolve(fb, E.dz, E.a, 1, 24), backM));               // 뒷면
+  g.add(new THREE.Mesh(rimSurface(E.xe, E.xe + E.T, E.a), backM));
+  // 단면 윤곽선 + 교과서식 빗금(뒷면)
+  const front = [], back = [];
+  for (let i = 0; i <= 80; i++) { const y = -E.a + 2 * E.a * i / 80; front.push(V3(E.zf(Math.abs(y)), y, 0)); back.push(V3(fb(Math.abs(y)), y, 0)); }
+  const hatch = [];
+  for (let y = -E.a + 0.12; y <= E.a; y += 0.3) { const p = V3(fb(Math.abs(y)), y, 0); hatch.push(polyline([p, p.clone().add(V3(0.28, -0.22, 0))], TH.tick)); }
+  const L = mergeLines([polyline(front, TH.mirrorLine), polyline(back, TH.tick), circleX(E.xe, E.a, TH.mirrorLine), ...hatch]);
+  g.add(segs(L.pos, L.col, lineMat({ linewidth: Math.max(1.5, P.lineW * 0.9) })));
+  const lb = label(`${E.shape} <span style="font-weight:400;opacity:.75">f = ${isFinite(B.px.f) ? B.px.f.toFixed(2) : '∞'}</span>`);
+  lb.position.set(E.xe, E.a + 0.4, 0); g.add(lb);
+}
+
+function buildScope(B) {
+  const E = B.E;
+  for (const part of E.parts) buildLens(B, part.E, part.x0, part.px, part.name);
+  // 경통: 대물렌즈에서 접안렌즈까지 반투명한 관
+  const r = E.parts[0].E.holderOut + 0.05, L = E.x2 - E.x1;
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 96, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0x8090b0, metalness: 0.3, roughness: 0.6, transparent: true, opacity: 0.07,
+      side: THREE.DoubleSide, depthWrite: false, clippingPlanes: P.halfCut ? [halfPlane] : [] }));
+  tube.rotation.z = Math.PI / 2; tube.position.x = (E.x1 + E.x2) / 2; B.g.add(tube);
+  const ln = mergeLines([circleX(E.x1, r, TH.tick), circleX(E.x2, r, TH.tick),
+    polyline([V3(E.x1, r, 0), V3(E.x2, r, 0)], TH.tick), polyline([V3(E.x1, -r, 0), V3(E.x2, -r, 0)], TH.tick)]);
+  B.g.add(segs(ln.pos, ln.col, lineMat({ linewidth: 1, opacity: 0.45 })));
+}
+
+function buildPrism(B) {
+  const E = B.E, g = new THREE.Group(); B.g.add(g);
+  const clip = P.halfCut ? [halfPlane] : [];
+  const shape = new THREE.Shape([new THREE.Vector2(0, E.yt), new THREE.Vector2(-E.hb, E.yb), new THREE.Vector2(E.hb, E.yb)]);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: E.D, bevelEnabled: false });
+  geo.translate(0, 0, -E.D / 2);
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: TH.glass, metalness: 0, roughness: 0.03, transmission: 1, ior: P.n, thickness: 2.5,
+    attenuationColor: new THREE.Color(0x5fb8cf), attenuationDistance: 4, dispersion: 3,
+    clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 2.2,
+    side: THREE.DoubleSide, depthWrite: false, clippingPlanes: clip,
+  });
+  g.add(new THREE.Mesh(geo, glass)); g.add(new THREE.Mesh(geo, rimMaterial()));
+  // 모서리 선 + z = 0 단면 삼각형
+  const e = new THREE.EdgesGeometry(geo).attributes.position.array, c = C(TH.outline), col = [];
+  for (let i = 0; i < e.length / 3; i++) col.push(c.r, c.g, c.b);
+  const tri = polyline([V3(0, E.yt, 0), V3(-E.hb, E.yb, 0), V3(E.hb, E.yb, 0), V3(0, E.yt, 0)], TH.outline);
+  g.add(segs([...e, ...tri.pos], [...col, ...tri.col], lineMat({ linewidth: Math.max(1.5, P.lineW * 0.9), opacity: 0.95 })));
+  const lb = label(`프리즘 <span style="font-weight:400;opacity:.75">꼭지각 A = ${P.apex.toFixed(0)}°</span>`);
+  lb.position.set(0, E.yt + 0.3, 0); g.add(lb);
+}
+
+/* 광축(기구 중심을 지나 스크린에 수직인 직선)과 눈금 */
+function buildAxis(B) {
+  const g = new THREE.Group(); B.g.add(g);
+  const ac = C(TH.axis);
+  g.add(segs([XSTART - 2, 0, 0, XEND + 1, 0, 0], [...ac.toArray(), ...ac.toArray()], lineMat({ linewidth: Math.max(1.4, P.lineW * 0.75) })));
+  const al = label('광축', 'small'); al.position.set(XEND + 1, 0, 0); g.add(al);
+  if (B.E.kind !== 'scope') { const ol = label('O', 'small below'); ol.position.set(0, -0.05, 0); g.add(ol); }
+  if (P.ticks) {
+    const tp = [];
+    for (let x = Math.ceil(XSTART); x <= XEND; x++) { const h = x % 5 === 0 ? 0.2 : 0.09; tp.push(x, -h, 0, x, h, 0); }
+    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)),
+      new THREE.LineBasicMaterial({ color: TH.tick })));
+    for (let x = Math.ceil(XSTART / 5) * 5; x <= XEND; x += 5) {
+      if (x === 0) continue;
+      const l = label(String(x), 'small below'); l.element.style.opacity = .55; l.position.set(x, -0.2, 0); g.add(l);
+    }
+  }
+}
+
+function buildRays(B) {
+  const E = B.E, px = B.px, g = new THREE.Group(); B.g.add(g); B.raysG = g;
+  const chroma = P.colorMode === '파장(색수차)' && P.source.includes('다발') && E.kind === 'lens';
+  const prismWhite = E.kind === 'prism' && P.white;
+  const lightBg = P.theme.startsWith('밝');
+  const waves = prismWhite
+    ? SPECTRUM.map(([l, name, hex], i) => ({ dn: nOfLambda(l) - P.n, col: C(hex).lerp(C(0), lightBg ? 0.2 : 0), main: i === 2, name, idx: i }))
+    : chroma ? TH.wave.map((c, i) => ({ dn: [-0.010, 0, 0.017][i] * P.dispersion, col: new THREE.Color(...c), main: i === 1, idx: i }))
+    : [{ dn: 0, col: null, main: true, idx: 0 }];
+  const rays = emitRays(B);
+  const white = lightBg ? C(0x333333) : C(0xffffff);
+  B.spec = [];
+
+  // 허상 연장선을 그을 위치(근축 계산)
+  let virtX = null, img = null;
+  if (E.kind === 'prism' || E.kind === 'scope') { /* 프리즘·망원경: 초점·상 계산 없음 */ }
+  else if (P.source === '평행광 다발' || P.source === '광선 하나') { if (px.f < 0) virtX = B.fx; }
+  else {
+    const pt = P.source === '점광원 다발';
+    img = imageOf(E, px, pt ? -P.srcDist : -P.objDist, pt ? P.srcH : P.objH);
+    if (!img.inf && !img.real) virtX = img.x;
+  }
+  B.img = img;
+
+  const pos = [], col = [], vpos = [], vcol = [], hpos = [], hcol = [], hits = [], npos = [], ncol = [], exits = [];
+  const band = BAND(), bg = C(TH.bg);
+  const add = (arr, carr, a, b, c0, c1 = c0) => {
+    const s = clipY(a, b, band); if (!s) return;
+    arr.push(...s[0].toArray(), ...s[1].toArray()); carr.push(...c0.toArray(), ...c1.toArray());
+  };
+  B.single = null;
+  for (const w of waves) for (const r of rays) {
+    const c = w.col || r.color;
+    const tr = trace(E, r.o, r.d, P.n + w.dn);
+    for (let i = 0; i < tr.pts.length - 1; i++) {
+      if (prismWhite && i === 0) { if (w.idx === 0) add(pos, col, tr.pts[0], tr.pts[1], white); continue; }   // 들어오는 빛은 흰빛 한 줄
+      add(pos, col, tr.pts[i], tr.pts[i + 1], c);
+    }
+    if (r.tag === 0 && prismWhite && tr.thru) B.spec.push({ name: w.name, col: w.col, dev: Math.acos(THREE.MathUtils.clamp(r.d.dot(tr.exitD), -1, 1)) });
+    if (tr.hit) { hits.push(tr.hit); hpos.push(tr.hit.x - 0.03 * E.out, tr.hit.y, tr.hit.z); hcol.push(...c.toArray()); }
+    if (w.main && tr.thru && r.rho !== undefined) exits.push({ p: tr.exitP, d: tr.exitD, rho: r.rho, star: r.star, th: r.th });
+    const vc = c.clone().lerp(bg, 0.35);
+    // 허상 연장선: 기구를 나온 광선을 거꾸로 이은 점선
+    if (P.virtual && tr.thru && Math.abs(tr.exitD.x) > 1e-6) {
+      let back = virtX;
+      if (r.tag === 1 && px.f < 0) back = back === null ? B.fx : (E.kind === 'lens' ? Math.min(back, B.fx) : Math.max(back, B.fx));
+      if (back !== null) {
+        const s = Math.sign(tr.exitD.x);
+        const target = THREE.MathUtils.clamp(back - s * 1.0, XSTART - 4, XEND);
+        const t = (target - tr.exitP.x) / tr.exitD.x;
+        if (t < 0) add(vpos, vcol, tr.exitP, tr.exitP.clone().addScaledVector(tr.exitD, t), vc, vc.clone().lerp(bg, 0.5));
+      }
+    }
+    // 보조 점선: Q(F 또는 C)에서 나온 것처럼 / Q를 향하던 것처럼
+    if (P.virtual && r.Q) {
+      if (r.Q.x < r.o.x) add(vpos, vcol, r.Q, r.o, vc);
+      else if (tr.h1 && r.Q.x > tr.h1.x) add(vpos, vcol, tr.h1, r.Q, vc);
+    }
+    if (r.tag !== undefined && w.main) {
+      if (r.tag >= 1) { const lb = label(['', '①', '②', '③'][r.tag], 'k' + r.tag); lb.position.copy(r.o.clone().addScaledVector(r.d, 0.6 + 1.1 * r.tag)); g.add(lb); }
+      if (P.normals) for (const e of tr.ev) {      // 법선(점선)과 각
+        add(npos, ncol, e.p.clone().addScaledVector(e.N, 1.1), e.p.clone().addScaledVector(e.N, E.kind === 'mirror' ? 0 : -1.1), C(TH.normal));
+        if (r.tag === 0) {
+          const t = e.reflect ? `입사 ${THREE.MathUtils.radToDeg(e.ti).toFixed(1)}° = 반사 ${THREE.MathUtils.radToDeg(e.tr).toFixed(1)}°`
+                              : `${THREE.MathUtils.radToDeg(e.ti).toFixed(1)}° → ${THREE.MathUtils.radToDeg(e.tr).toFixed(1)}°`;
+          const lb = label(t, e.reflect || e.n1 === 1 ? 'angle l' : 'angle'); lb.position.copy(e.p); g.add(lb);
+        }
+      }
+      if (r.tag === 0) B.single = tr;
+    }
+  }
+  if (pos.length) g.add(segs(pos, col, lineMat()));
+  if (vpos.length) g.add(segs(vpos, vcol, lineMat({ dashed: true, dashSize: 0.22, gapSize: 0.16, linewidth: Math.max(1, P.lineW * 0.8) })));
+  if (npos.length) g.add(segs(npos, ncol, lineMat({ dashed: true, dashSize: 0.1, gapSize: 0.08, linewidth: 1.2, opacity: 0.9 })));
+  if (hpos.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(hpos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(hcol, 3));
+    g.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.11, map: dotTex, vertexColors: true, alphaTest: 0.5, toneMapped: false })));
+  }
+  B.hits = hits;
+
+  // 구면수차: 광축 위 광원(기울지 않은 평행광 / 축 위 점광원)일 때만
+  if (E.kind === 'scope') B.scope = measureScope(B, exits);
+  const onAxis = E.kind !== 'prism' && E.kind !== 'scope' && ((P.source === '평행광 다발' && Math.abs(P.tilt) < 1e-6) || (P.source === '점광원 다발' && Math.abs(P.srcH) < 1e-6));
+  B.aberr = onAxis ? analyzeAberration(B, exits) : null;
+  if (P.aberr && B.aberr && B.aberr.hi - B.aberr.lo > 0.02) {
+    const A = B.aberr, bc = TH.best, r = Math.max(A.best.rms, 0.04);
+    const L = mergeLines([circleX(A.best.x, r, bc, 64), polyline([V3(A.marg, -0.32, 0), V3(A.marg, 0.32, 0)], bc)]);
+    g.add(segs(L.pos, L.col, lineMat({ linewidth: Math.max(2, P.lineW) })));
+    const l1 = label('가장 작게 모이는 곳', 'small kb'); l1.position.set(A.best.x, r + 0.45, 0); g.add(l1);
+    const l2 = label('가장자리 광선', 'small kb below'); l2.position.set(A.marg, -0.35, 0); g.add(l2);
+  }
+}
+
+function arrow(len, mat) {
+  const g = new THREE.Group(), s = Math.sign(len) || 1, l = Math.abs(len), head = Math.min(0.34, l * 0.45);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, Math.max(0.01, l - head), 16), mat);
+  shaft.position.y = s * (l - head) / 2; g.add(shaft);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.15, head, 24), mat);
+  cone.position.y = s * (l - head / 2); if (s < 0) cone.rotation.z = Math.PI; g.add(cone);
+  return g;
+}
+const ball = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+
+function buildProps(B) {
+  const E = B.E, px = B.px, img = B.img, g = new THREE.Group(); B.g.add(g); B.propsG = g;
+  if (E.kind === 'scope') {
+    const p1 = E.parts[0], p2 = E.parts[1];
+    const marks = [[E.F1, E.type === 'kepler' ? "F₁′ = F₂" : "F₁′ = F₂′"], [p1.x0 + p1.px.H1 - p1.px.f, 'F₁'],
+                   [p2.x0 + p2.px.H2 + p2.px.f, E.type === 'kepler' ? "F₂′" : 'F₂']];
+    if (P.markers) for (const [x, t] of marks) {
+      if (!isFinite(x) || x < XSTART - 2 || x > XEND) continue;
+      const b = ball(TH.axis, 0.07); b.position.set(x, 0, 0); g.add(b);
+      const lb = label(t, 'small'); lb.position.set(x, 0.05, 0); g.add(lb);
+    }
+    // 대물렌즈가 만드는 중간상의 면 (케플러식: 실제로 맺힘 / 갈릴레이식: 맺히기 전에 접안렌즈가 가로챔)
+    const fp = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.4, 2.4)),
+      new THREE.LineBasicMaterial({ color: TH.best, transparent: true, opacity: 0.8 }));
+    fp.rotation.y = Math.PI / 2; fp.position.x = E.F1; g.add(fp);
+    const fl = label(E.type === 'kepler' ? '중간상 (실상, 거꾸로)' : '중간상이 생길 자리 (맺히기 전에 접안렌즈가 가로챔)', 'small kb');
+    fl.position.set(E.F1, 1.25, 0); g.add(fl);
+    // 눈: 사출동(별빛 다발들이 모두 겹치는 곳)
+    const S = B.scope;
+    const ex = S && S.pupilReal && S.pupilX > E.x2 && S.pupilX < XEND ? S.pupilX : E.x2 + 1.0;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.32, 32, 20), new THREE.MeshStandardMaterial({ color: 0xf1f3f7, roughness: 0.4 }));
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.33, 32, 20, Math.PI - 0.5, 1.0, Math.PI / 2 - 0.5, 1.0),
+      new THREE.MeshStandardMaterial({ color: 0x2b6cb0, roughness: 0.3 }));
+    eye.position.set(ex + 0.45, 0, 0); iris.position.copy(eye.position); g.add(eye); g.add(iris);
+    const el = label(S && S.pupilReal ? '눈 (사출동)' : '눈', 'small below'); el.position.set(ex + 0.45, -0.35, 0); g.add(el);
+  }
+  if (P.markers && E.kind !== 'prism' && E.kind !== 'scope') {
+    const marks = E.kind === 'lens'
+      ? [[px.H2 + px.f, "F'"], [px.H1 - px.f, 'F'], [px.H2 + 2 * px.f, "2F'"], [px.H1 - 2 * px.f, '2F']]
+      : [[-px.f, 'F'], [-2 * px.f, 'C']];
+    for (const [x, t] of marks) {
+      if (!isFinite(x) || x < XSTART - 2 || x > XEND) continue;
+      const big = !t.startsWith('2');
+      const b = ball(TH.axis, big ? 0.075 : 0.05); b.position.set(x, 0, 0); g.add(b);
+      const lb = label(t, big ? '' : 'small'); lb.position.set(x, 0.05, 0); g.add(lb);
+    }
+  }
+  const real = C(0xff9f43), virt = C(0x6f8cff);
+  if (P.source === '평행광 다발') {
+    const th = THREE.MathUtils.degToRad(P.tilt);
+    if (Math.abs(P.tilt) > 0.01 && isFinite(B.fx)) {   // 기울어진 평행광은 초점면 위의 한 점에 모인다
+      const fp = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(4, 4)), new THREE.LineBasicMaterial({ color: TH.tick }));
+      fp.rotation.y = Math.PI / 2; fp.position.x = B.fx; g.add(fp);
+      const fl = label('초점면', 'small'); fl.position.set(B.fx, 2, 0); g.add(fl);
+    }
+    if (isFinite(B.fx)) { const fb = ball(px.f > 0 ? real : virt, 0.08); fb.position.set(B.fx, px.f * Math.tan(th), 0); g.add(fb); }
+  } else if (P.source === '점광원 다발') {
+    const s = ball(TH.mono, 0.11); s.position.set(-P.srcDist, P.srcH, 0); g.add(s);
+    const lb = label('점광원', 'small'); lb.position.copy(s.position); g.add(lb);
+    if (img && !img.inf && Math.abs(img.x) < 40 && Math.abs(img.y) < BAND()) {
+      const b = ball(img.real ? real : virt, 0.08); b.position.set(img.x, img.y, 0); g.add(b);
+      const l2 = label(img.real ? '상점(실상)' : '상점(허상)', 'small'); l2.position.copy(b.position); g.add(l2);
+    }
+  } else if (P.source.startsWith('물체')) {
+    const om = new THREE.MeshStandardMaterial({ color: 0xff9f43, emissive: 0xff7a1a, emissiveIntensity: 0.5, roughness: 0.5 });
+    const ob = arrow(P.objH, om); ob.position.set(-P.objDist, 0, 0); g.add(ob);
+    const lb = label('물체', 'small'); lb.position.set(-P.objDist, P.objH + 0.15, 0); g.add(lb);
+    if (img && !img.inf && Math.abs(img.x) < 40 && Math.abs(img.y) < BAND()) {
+      const im = img.real
+        ? new THREE.MeshStandardMaterial({ color: 0xff9f43, emissive: 0xff7a1a, emissiveIntensity: 0.35, roughness: 0.5 })
+        : new THREE.MeshBasicMaterial({ color: 0x6f8cff, transparent: true, opacity: 0.5, wireframe: true });
+      const ia = arrow(img.y, im); ia.position.set(img.x, 0, 0); g.add(ia);
+      const il = label(img.real ? '실상' : '허상', img.y < 0 ? 'below' : '');
+      il.position.set(img.x, img.y + (img.y < 0 ? -0.1 : 0.1), 0); g.add(il);
+    }
+  }
+  B.screenMesh = null;
+  if (P.screen) {
+    const S = SCREEN_HALF() * 2, sx = screenWorldX(E);
+    const sm = new THREE.Mesh(new THREE.PlaneGeometry(S, S), new THREE.MeshStandardMaterial({ color: TH.screen, roughness: 0.9,
+      transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+    sm.rotation.y = Math.PI / 2; sm.position.x = sx; g.add(sm); B.screenMesh = sm;
+    const fr = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(S, S)), new THREE.LineBasicMaterial({ color: TH.screenEdge }));
+    fr.rotation.y = Math.PI / 2; fr.position.x = sx; g.add(fr); B.screenFrame = fr;
+    // 광축이 스크린과 수직으로 만나는 점(십자)
+    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(
+      [sx, -0.3, 0, sx, 0.3, 0, sx, 0, -0.3, sx, 0, 0.3], 3)), new THREE.LineBasicMaterial({ color: TH.axis })));
+    const lb = label(`↔ 스크린 (x = ${sx.toFixed(2)})`, 'small'); lb.position.set(sx, S / 2, 0); g.add(lb);
+  }
+}
+
+/* ==================================================================
+   정보 패널
+================================================================== */
+const hud = document.getElementById('hud');
+const fmt = (x, k = 2) => (x === null || !isFinite(x) || Math.abs(x) > 999 ? '∞' : x.toFixed(k));
+const deg = r => THREE.MathUtils.radToDeg(r).toFixed(1) + '°';
+function prismCard(B, row) {
+  const E = B.E;
+  const dmin = n => 2 * Math.asin(Math.min(1, n * Math.sin(E.A / 2))) - E.A;
+  let h = row('꼭지각 A · 굴절률 n(노랑)', `${P.apex.toFixed(0)}° · ${P.n.toFixed(3)}`);
+  if (P.n * Math.sin(E.A / 2) < 1) h += row('최소 편향각 δ<sub>min</sub> (노랑)', deg(dmin(P.n)));
+  if (P.white) {
+    const nr = nOfLambda(0.70), nv = nOfLambda(0.40);
+    h += row('굴절률 빨강 · 보라', `${nr.toFixed(3)} · ${nv.toFixed(3)}`);
+  }
+  if (B.single) {
+    const tr = B.single;
+    tr.ev.forEach((e, i) => {
+      if (e.tirIn) { h += `<h2>${i + 1}번째: 프리즘 안에서 전반사</h2>` + row('입사각 = 반사각', deg(e.ti)); return; }
+      h += `<h2>${i + 1}번째 면 (${e.n1 === 1 ? '공기 → 유리' : '유리 → 공기'})</h2>`;
+      h += row('입사각 θ₁ · 굴절각 θ₂', `${deg(e.ti)} · ${deg(e.tr)}`);
+      h += `<div class="snell">n₁ sin θ₁ = <b>${(e.n1 * Math.sin(e.ti)).toFixed(4)}</b> · n₂ sin θ₂ = <b>${(e.n2 * Math.sin(e.tr)).toFixed(4)}</b></div>`;
+    });
+    if (tr.thru) {
+      const dv = Math.acos(THREE.MathUtils.clamp(tr.pts[1].clone().sub(tr.pts[0]).normalize().dot(tr.exitD), -1, 1));
+      h += row('편향각 δ (노랑)', deg(dv));
+      if (P.n * Math.sin(E.A / 2) < 1) h += row('최소 편향보다 큰 정도', deg(dv - dmin(P.n)));
+    } else if (!tr.ev.length) h += `<div class="note">광선이 프리즘에 닿지 않았다.</div>`;
+    if (B.spec.length > 1) {
+      h += `<h2>색깔별 편향각</h2>`;
+      for (const sp of B.spec) h += `<div class="row"><span style="color:#${sp.col.getHexString()}">● ${sp.name}</span><b>${deg(sp.dev)}</b></div>`;
+      h += row('빨강과 보라의 차이(분산각)', deg(B.spec[B.spec.length - 1].dev - B.spec[0].dev));
+    }
+  }
+  return h;
+}
+function scopeCard(B, row) {
+  const E = B.E, S = B.scope, kep = E.type === 'kepler';
+  const Mth = -E.f1 / E.f2;                                  // 각배율(이론): 케플러식은 음수(거꾸로)
+  let h = row('대물렌즈 초점거리 f₁', E.f1.toFixed(2));
+  h += row('접안렌즈 초점거리 f₂', E.f2.toFixed(2));
+  h += row('두 렌즈 사이 거리 (≈ f₁ + f₂)', `${(E.x2 - E.x1).toFixed(2)} (${(E.f1 + E.f2).toFixed(2)})`);
+  h += row('배율(이론) f₁ / |f₂|', `${Math.abs(Mth).toFixed(2)} 배`);
+  h += `<span class="tag ${kep ? 'real' : 'virt'}">${kep ? '거꾸로 보인다 (도립)' : '바로 보인다 (정립)'}</span>`;
+  if (S) {
+    const tilted = S.stars.find(s => Math.abs(s.angIn) > 1e-4), axial = S.stars.find(s => Math.abs(s.angIn) <= 1e-4);
+    if (tilted) {
+      const Mm = Math.tan(tilted.angOut) / Math.tan(tilted.angIn);
+      h += `<h2>별빛이 꺾이는 각도</h2>`;
+      h += row('들어오는 각 θ (맨눈으로 보는 각)', deg(tilted.angIn));
+      h += row("나가는 각 θ′ (망원경으로 보는 각)", deg(Math.abs(tilted.angOut)) + (tilted.angOut * tilted.angIn < 0 ? ' (반대쪽)' : ''));
+      h += row('측정 배율 tan θ′ / tan θ', `${Math.abs(Mm).toFixed(2)} 배`);
+      if (Math.abs(Math.abs(Mm) - Math.abs(Mth)) / Math.abs(Mth) > 0.03)
+        h += `<div class="note" style="margin-top:2px;padding-top:4px">이론값과의 차이는 한 장짜리 두꺼운 렌즈의 수차(왜곡) 때문 — 입사각을 1° 쯤으로 줄이면 이론값에 가까워진다. 실제 망원경은 렌즈 여러 장으로 이를 줄인다.</div>`;
+    }
+    const ref = axial || tilted;
+    if (ref) {
+      h += `<h2>빛 다발의 굵기</h2>`;
+      h += row('들어올 때 (대물렌즈 쪽)', (2 * P.beamR).toFixed(2));
+      h += row('나갈 때 (눈 쪽)', `${ref.width.toFixed(2)} (이론 ${(2 * P.beamR * Math.abs(E.f2 / E.f1)).toFixed(2)})`);
+    }
+    if (S.pupilX !== undefined && S.pupilReal) h += row('눈을 둘 곳(사출동) x', S.pupilX.toFixed(2));
+  }
+  return h;
+}
+function card(B, withNote) {
+  const E = B.E, px = B.px, img = B.img, lens = E.kind === 'lens';
+  const row = (a, b) => `<div class="row"><span>${a}</span><b>${b}</b></div>`;
+  if (E.kind === 'scope') {
+    let h = `<div class="card"><h1>${E.shape} (${E.type === 'kepler' ? '볼록 + 볼록' : '볼록 + 오목'})</h1>` + scopeCard(B, row);
+    if (withNote) h += `<div class="note">${noteText(E)}</div>`;
+    return h + '</div>';
+  }
+  if (E.kind === 'prism') {
+    let h = `<div class="card"><h1>프리즘 (빛을 꺾고 나눈다)</h1>` + prismCard(B, row);
+    if (P.screen && B.hits.length) h += row('스크린에 닿은 광선', B.hits.length);
+    if (withNote) h += `<div class="note">${noteText(E)}</div>`;
+    return h + '</div>';
+  }
+  let h = `<div class="card"><h1>${E.shape}${lens ? ' 렌즈' : ''} ${E.plane ? '(방향만 바꿈)' : E.conv ? '(빛을 모음)' : '(빛을 퍼뜨림)'}</h1>`;
+  h += lens ? row('곡률반지름 R · 굴절률 n', `${P.R.toFixed(1)} · ${P.n.toFixed(2)}`) : row('곡률반지름 R', E.plane ? '∞ (평면)' : P.R.toFixed(1));
+  h += row(lens ? '초점거리 f' : '초점거리 f = R/2', fmt(px.f));
+  const F = lens ? "F'" : 'F';
+  if (P.source === '평행광 다발' && E.plane) {
+    h += `<span class="tag">평행광은 평행한 채로 반사된다 (모이지도 퍼지지도 않음)</span>`;
+  } else if (P.source === '평행광 다발') {
+    h += `<span class="tag ${px.f > 0 ? 'real' : 'virt'}">${px.f > 0 ? `평행광이 ${F}에 모인다` : `평행광이 퍼진다 → 연장선이 ${F}(허초점)에 모인다`}</span>`;
+  } else if (img) {
+    h += row('물체 거리 a', fmt(img.so));
+    if (img.inf) h += `<span class="tag">물체가 초점 위 → ${lens ? '굴절' : '반사'}광이 평행 → 상이 생기지 않음</span>`;
+    else {
+      h += row('상 거리 b', fmt(img.si));
+      h += row('배율 m = −b/a', fmt(img.m));
+      h += `<span class="tag ${img.real ? 'real' : 'virt'}">${img.real ? '실상' : '허상'}</span><span class="tag">${img.m < 0 ? '거꾸로 선 상' : '바로 선 상'}</span><span class="tag">${Math.abs(img.m) > 1.001 ? '확대' : Math.abs(img.m) < 0.999 ? '축소' : '같은 크기'}</span>`;
+    }
+  }
+  if (B.single) {
+    const tr = B.single;
+    if (!tr.ev.length) h += `<div class="note">광선이 ${lens ? '렌즈' : '거울'}에 닿지 않았다.</div>`;
+    tr.ev.forEach((e, i) => {
+      if (e.reflect) {
+        h += `<h2>거울 면에서 반사</h2>`;
+        h += row('입사각 · 반사각', `${deg(e.ti)} · ${deg(e.tr)}`);
+        h += `<div class="snell">반사 법칙: 입사각 = 반사각 (모두 법선에서 잰 각)</div>`;
+        return;
+      }
+      h += `<h2>${i + 1}번째 면 (${e.n1 === 1 ? '공기 → 유리' : '유리 → 공기'})</h2>`;
+      h += row('입사각 θ₁ · 굴절각 θ₂', `${deg(e.ti)} · ${deg(e.tr)}`);
+      h += `<div class="snell">n₁ sin θ₁ = ${e.n1.toFixed(2)} × ${Math.sin(e.ti).toFixed(4)} = <b>${(e.n1 * Math.sin(e.ti)).toFixed(4)}</b><br>n₂ sin θ₂ = ${e.n2.toFixed(2)} × ${Math.sin(e.tr).toFixed(4)} = <b>${(e.n2 * Math.sin(e.tr)).toFixed(4)}</b></div>`;
+    });
+    if (tr.tir) h += `<span class="tag virt">유리 안에서 전반사</span>`;
+    if (tr.thru) {
+      const dIn = tr.pts[1].clone().sub(tr.pts[0]).normalize();
+      h += row('꺾인 각도(편향각)', deg(Math.acos(THREE.MathUtils.clamp(dIn.dot(tr.exitD), -1, 1))));
+      if (Math.abs(tr.exitD.y) > 1e-6 && Math.abs(P.rayZ) < 1e-6 && Math.abs(P.rayYaw) < 1e-6) {
+        const t = -tr.exitP.y / tr.exitD.y, x = tr.exitP.x + t * tr.exitD.x;
+        h += row(t > 0 ? '광축과 만나는 곳 x' : '연장선이 광축과 만나는 곳 x', fmt(x));
+      }
+    }
+  }
+  if (B.aberr) {
+    const A = B.aberr;
+    h += `<h2>빛이 모이는 곳 (구면수차)</h2>`;
+    h += row(`<span>근축 ${P.source === '평행광 다발' ? '초점 ' + F : '상점'} (광축 가까운 광선)</span>`, fmt(A.parX));
+    h += row(`<span class="kb">가장자리 광선이 광축과 만나는 곳</span>`, fmt(A.marg));
+    h += row(`<span class="kb">가장 작게 모이는 곳 · 반지름</span>`, `${fmt(A.best.x)} · ${A.best.rms.toFixed(3)}`);
+    if (A.hi - A.lo < 0.02) h += `<span class="tag real">모든 광선이 한 점에 모인다 (수차 없음)</span>`;
+  }
+  if (P.screen && B.hits.length > 1) {
+    const c = new THREE.Vector3(); B.hits.forEach(p => c.add(p)); c.divideScalar(B.hits.length);
+    let s = 0; B.hits.forEach(p => s += (p.y - c.y) ** 2 + (p.z - c.z) ** 2);
+    h += row('스크린 위 빛 반지름(RMS)', Math.sqrt(s / B.hits.length).toFixed(3));
+  }
+  if (withNote) h += `<div class="note">${noteText(E)}</div>`;
+  return h + '</div>';
+}
+function noteText(E) {
+  const lens = E.kind === 'lens';
+  if (E.kind === 'scope') return E.type === 'kepler'
+    ? '<b>① 대물렌즈</b>(초점거리가 긴 볼록렌즈)가 먼 별의 빛을 모아 초점면에 작은 <b>실상</b>(중간상)을 만든다. <b>② 접안렌즈</b>(초점거리가 짧은 볼록렌즈)의 초점을 그 자리에 맞춰 두면, 중간상에서 나온 빛이 다시 <b>평행광</b>이 되어 눈으로 들어간다. '
+      + '이때 빛이 나가는 각이 들어온 각보다 <b>f₁/f₂ 배</b> 커진다 → 별 사이의 각이 넓어져 크게 보인다(<b>각배율</b>). 두 렌즈 사이 거리는 f₁ + f₂. 중간상이 거꾸로이므로 <b>거꾸로</b> 보인다. 넓은 빛 다발이 가늘어져 눈동자에 다 들어간다 — 그래서 어두운 별도 밝게 보인다.'
+      + (P.twoStars ? '<br>노란 별 = 광축 위의 별, 파란 별 = 비스듬히 있는 별. 두 다발 사이의 각을 망원경 앞뒤에서 비교해 보자.' : '')
+    : '갈릴레이식은 접안렌즈로 <b>오목렌즈</b>를 쓴다. 대물렌즈가 모으는 빛을 초점에 닿기 전에 오목렌즈가 다시 평행광으로 펴 준다. 그래서 중간상이 생기지 않고 <b>바로 선 상</b>으로 보이며, 경통이 f₁ − |f₂| 로 짧다. 각배율은 똑같이 f₁/|f₂|. 오페라글라스가 이 방식이다.'
+      + (P.twoStars ? '<br>노란 별 = 광축 위의 별, 파란 별 = 비스듬히 있는 별.' : '');
+  if (E.kind === 'prism') return '프리즘은 빛을 두 번 굴절시켜 <b>밑변 쪽으로</b> 꺾는다. 파장이 짧은 보라색일수록 굴절률이 커서 더 많이 꺾이고, 빨간색은 가장 적게 꺾인다 → 흰빛이 무지개 색으로 나뉜다(<b>분산</b>). '
+    + '입사각을 바꾸면 편향각이 줄었다가 다시 커진다. 가장 작을 때(<b>최소 편향</b>) 프리즘 안의 광선은 밑변과 평행하고, n = sin((A+δ<sub>min</sub>)/2) / sin(A/2) 로 굴절률을 잴 수 있다. 입사각이 너무 작으면 둘째 면에서 <b>전반사</b>가 일어난다.';
+  if (E.plane) return P.source === '광선 하나' ? '평면거울에서도 입사각 = 반사각. 법선은 어디서나 광축과 평행하다.'
+    : '반사된 광선들의 연장선이 거울 뒤, 물체와 <b>같은 거리</b>에서 만난다 → 크기가 같고 바로 선 <b>허상</b>(배율 1). 평면거울은 f = ∞ 인 거울로 볼 수 있다: 1/a + 1/b = 0 → b = −a.'
+      + (P.source.includes('주요') ? '<br><span class="k1">① 광축에 평행</span> → 그대로 되돌아옴 · <span class="k2">② 거울 중심 O</span> → 대칭으로 반사 · <span class="k3">③ 아무 광선</span> → 입사각 = 반사각' : '');
+  const aberr = `<br><b>초점에 모든 광선이 모이지 않는 이유</b>: F는 광축 가까이 지나는 광선(근축 광선)이 모이는 점으로 정의된다. 구면은 가장자리로 갈수록 빛을 더 세게 꺾어서, 가장자리 광선은 ${lens ? '렌즈' : '거울'} 쪽에 더 가까이서 광축과 만난다 — <b>구면수차</b>. 다발 반지름을 줄이면 모든 광선이 F에 거의 모인다.${lens ? '' : ' 포물면 거울은 평행광을 정확히 한 점에 모은다 — 「오목거울(포물면)」으로 확인해 보자.'}`;
+  switch (P.source) {
+    case '광선 하나': return lens
+      ? '광선 하나가 렌즈의 두 면에서 굴절한다. 점선은 각 면의 법선이고, 각도는 법선에서 잰 입사각 → 굴절각이다. n₁ sin θ₁ = n₂ sin θ₂ 가 맞는지 확인해 보자. 옆 위치(z)나 좌우 각을 바꾸면 광축과 만나지 않는 꼬인 광선이 된다 — 3D에서만 볼 수 있다.'
+      : '광선 하나가 거울 면에서 반사한다. 점선은 거울 면의 법선(구면이면 구심 C를 향함)이고, 입사각과 반사각이 같다. 옆 위치(z)나 좌우 각을 바꾸면 3D 반사를 볼 수 있다.';
+    case '물체 + 주요 광선 3개': return lens
+      ? '<span class="k1">① 광축에 평행</span> → 볼록: F′를 지남 / 오목: F′에서 나온 것처럼 퍼짐.<br><span class="k2">② 렌즈 중심</span> → 꺾이지 않고 직진.<br><span class="k3">③ F를 지나는(향하는) 광선</span> → 광축에 평행하게 나감.<br>세 광선(또는 연장선)이 만나는 곳에 상이 생긴다.'
+      : '<span class="k1">① 광축에 평행</span> → 오목: F를 지남 / 볼록: F에서 나온 것처럼 반사.<br><span class="k2">② 거울 중심 O에 입사</span> → 광축에 대칭으로 반사 (입사각 = 반사각).<br><span class="k3">③ F를 지나는(향하는) 광선</span> → 광축에 평행하게 반사.<br>세 광선(또는 연장선)이 만나는 곳에 상이 생긴다.';
+    case '평행광 다발': return (P.colorMode === '방위각' ? '색 = 광선이 다발의 어느 쪽에서 출발했는지. 초점을 지나면 색의 위치가 위↔아래, 앞↔뒤로 뒤바뀐다. ' : '')
+      + (P.colorMode === '파장(색수차)' && !lens ? '거울은 반사만 하므로 색에 따라 꺾이는 정도가 같다 → 색수차가 없다. ' : '') + aberr;
+    case '점광원 다발': return '한 점에서 퍼진 빛이 다시 한 점(실상)에 모이거나, 연장선이 한 점(허상)에서 나온 것처럼 퍼진다.' + aberr;
+    default: return '주황 = 화살표 끝에서 나온 빛, 청록 = 화살표 밑동에서 나온 빛. 스크린을 실상 위치에 두면 화살표가 거꾸로 맺힌다.';
+  }
+}
+function updateHud() { hud.innerHTML = benches.map((B, i) => card(B, i === benches.length - 1)).join(''); }
+
+/* ==================================================================
+   다시 만들기
+================================================================== */
+let lastKind = 'lens';
+function benchShapes() {
+  if (P.mode === MODES[1]) return [[P.cmpA, 4.6], [P.cmpB, -4.6]];
+  if (P.mode === MODES[2]) return [[P.cmpMA, 4.6], [P.cmpMB, -4.6]];
+  return [[P.shape, 0]];
+}
+function rebuild() {
+  TH = THEMES[P.theme];
+  document.body.classList.toggle('light', P.theme.startsWith('밝'));
+  scene.background = C(TH.bg);
+  floor.material.color.set(TH.floor);
+  const fy = single() ? -5.4 : -9.6;
+  floor.position.y = fy;
+  if (grid) { grid.geometry.dispose(); grid.material.dispose(); scene.remove(grid); }
+  grid = new THREE.GridHelper(300, 300, TH.grid1, TH.grid2); grid.position.y = fy + 0.01; scene.add(grid);
+
+  benches.forEach(B => disposeGroup(B.g));
+  lineMats = [];
+  benches = benchShapes().map(([shape, y]) => {
+    const g = new THREE.Group(); g.position.y = y; scene.add(g);
+    const E = elemInfo(shape), px = paraxial(E, P.n);
+    return { g, E, px, fx: focusX(E, px), img: null, hits: [], single: null };
+  });
+  // 렌즈 ↔ 거울로 바뀌면 스크린을 그 기구의 초점 거리쯤으로
+  const kind = benches[0].E.plane ? 'plane' : benches[0].E.kind;
+  if (kind !== lastKind) {
+    if (kind === 'scope') {
+      P.source = '평행광 다발'; P.tilt = 3; P.pattern = '부채꼴(한 평면)'; P.density = 3; P.beamR = 1.3; P.screen = false;
+    } else if (kind === 'prism') {
+      // 프리즘: 최소 편향 근처로 비스듬히 쏘고, 스크린은 무지개가 보이는 곳에
+      const A = THREE.MathUtils.degToRad(P.apex), s = P.n * Math.sin(A / 2);
+      const half = s < 1 ? +THREE.MathUtils.radToDeg((2 * Math.asin(s) - A) / 2).toFixed(2) : 0;
+      P.tilt = half; P.rayPitch = half; P.rayY = 0.4; P.rayZ = 0; P.screenX = 7; P.beamR = 1.5; P.pattern = '슬릿(z 방향 한 줄)';
+    } else {
+      if (lastKind === 'prism') { P.tilt = 0; P.rayPitch = 0; P.rayY = 1.5; P.beamR = 2; P.pattern = '원형 다발'; }
+      if (lastKind === 'scope') { P.tilt = 0; P.beamR = 2; P.pattern = '원형 다발'; P.screen = true; }
+      P.screenX = kind === 'plane' ? 6 : +Math.min(24, Math.abs(benches[0].px.f)).toFixed(2);
+    }
+    lastKind = kind; refreshGui();
+  }
+  for (const B of benches) { ({ lens: b => buildLens(b), mirror: buildMirror, prism: buildPrism, scope: buildScope })[B.E.kind](B); buildAxis(B); buildRays(B); buildProps(B); }
+  updateHud(); syncGui(); updateViewOffset();
+}
+/* 스크린만 움직였을 때: 광선과 표시만 다시 */
+function rebuildDynamic() {
+  for (const B of benches) { disposeGroup(B.raysG); disposeGroup(B.propsG); buildRays(B); buildProps(B); }
+  lineMats = lineMats.filter(m => !m.userData.dead);
+  updateHud();
+}
+
+/* ==================================================================
+   GUI
+================================================================== */
+const gui = new GUI({ title: '광학 실험실' });
+const cMode = gui.add(P, 'mode', MODES).name('실험 모드');
+const fL = gui.addFolder('렌즈 · 거울');
+const cShape = fL.add(P, 'shape', Object.keys(SHAPES)).name('광학 기구');
+const cA = fL.add(P, 'cmpA', ['양볼록', '평볼록']).name('위: 볼록렌즈');
+const cB = fL.add(P, 'cmpB', ['양오목', '평오목']).name('아래: 오목렌즈');
+const cMA = fL.add(P, 'cmpMA', ['오목거울', '오목거울(포물면)', '평면거울']).name('위 거울');
+const cMB = fL.add(P, 'cmpMB', ['볼록거울', '평면거울']).name('아래 거울');
+const cR = fL.add(P, 'R', 3, 20, 0.1).name('곡률반지름 R');
+const cN = fL.add(P, 'n', 1.2, 2.0, 0.01).name('굴절률 n');
+const cAp = fL.add(P, 'aperture', 1.0, 3.6, 0.05).name('지름의 절반');
+const cApex = fL.add(P, 'apex', 20, 80, 1).name('프리즘 꼭지각 A(°)');
+const cWhite = fL.add(P, 'white').name('백색광(7색으로 추적)');
+const cF1 = fL.add(P, 'f1', 5, 16, 0.1).name('대물렌즈 f₁');
+const cF2 = fL.add(P, 'f2', 1.5, 5, 0.1).name('접안렌즈 |f₂|');
+const cStars = fL.add(P, 'twoStars').name('별 두 개 (광축 위 + 비스듬히)');
+const cMinDev = fL.add({ go() {
+  const A = THREE.MathUtils.degToRad(P.apex), s = P.n * Math.sin(A / 2);
+  if (s >= 1) return;
+  const half = +THREE.MathUtils.radToDeg((2 * Math.asin(s) - A) / 2).toFixed(2);   // δmin/2 만큼 올려 쏘면 대칭 경로
+  P.tilt = half; P.rayPitch = half; P.rayY = 0.4; P.rayZ = 0; P.rayYaw = 0; refreshGui(); rebuild();
+} }, 'go').name('최소 편향 입사각으로');
+fL.add(P, 'halfCut').name('반 잘라 단면 보기');
+const fS = gui.addFolder('빛');
+fS.add(P, 'source', SOURCES).name('광원');
+const cPat = fS.add(P, 'pattern', ['원형 다발', '격자', '부채꼴(한 평면)', '십자', '슬릿(z 방향 한 줄)']).name('다발 모양');
+const cDen = fS.add(P, 'density', 1, 7, 1).name('광선 밀도');
+const cBR = fS.add(P, 'beamR', 0.1, 3.6, 0.05).name('다발 반지름');
+const cTilt = fS.add(P, 'tilt', -20, 20, 0.5).name('입사각(°)');
+const cSD = fS.add(P, 'srcDist', 1, 30, 0.1).name('광원 거리');
+const cSH = fS.add(P, 'srcH', -2.5, 2.5, 0.05).name('광원 높이');
+const cOD = fS.add(P, 'objDist', 1, 30, 0.1).name('물체 거리');
+const cOH = fS.add(P, 'objH', 0.3, 2.5, 0.05).name('물체 높이');
+const cRY = fS.add(P, 'rayY', -3.5, 3.5, 0.05).name('광선 높이 y');
+const cRZ = fS.add(P, 'rayZ', -3.5, 3.5, 0.05).name('광선 옆 위치 z');
+const cRP = fS.add(P, 'rayPitch', -30, 30, 0.5).name('위아래 각(°)');
+const cRW = fS.add(P, 'rayYaw', -30, 30, 0.5).name('좌우 각(°)');
+const cCol = fS.add(P, 'colorMode', ['방위각', '단색', '파장(색수차)']).name('색 구분');
+const cDisp = fS.add(P, 'dispersion', 0.3, 4, 0.1).name('분산 강조');
+const fD = gui.addFolder('관찰');
+fD.add(P, 'screen').name('스크린');
+const cSX = fD.add(P, 'screenX', 0.5, 24, 0.01).name('스크린 거리');
+fD.add(P, 'stopAtScreen').name('스크린에서 빛 멈춤');
+const screenTo = x => {
+  const B = benches.find(b => b.E.conv) || benches[0];
+  if (x === null || x === undefined) return;
+  const dist = B.E.out * x;                                 // 기구에서 빛이 나가는 쪽으로 잰 거리
+  if (dist <= 0.3 || dist > 24) return;
+  P.screenX = +dist.toFixed(2); P.screen = true; refreshGui(); rebuild();
+};
+fD.add({ go() {
+  const B = benches.find(b => b.E.conv) || benches[0];
+  if (P.source === '평행광 다발' || P.source === '광선 하나') { if (B.px.f > 0) screenTo(B.fx); }
+  else if (B.img && !B.img.inf && B.img.real) screenTo(B.img.x);
+} }, 'go').name('스크린 → 근축 초점·실상');
+fD.add({ go() { const B = benches.find(b => b.E.conv && b.aberr) || benches.find(b => b.aberr); if (B) screenTo(B.aberr.best.x); } }, 'go').name('스크린 → 가장 작게 모이는 곳');
+fD.add(P, 'aberr').name('구면수차 표시');
+fD.add(P, 'virtual').name('연장선(허상·보조선)');
+fD.add(P, 'normals').name('법선 표시');
+fD.add(P, 'markers').name('F, 2F, C 표시');
+fD.add(P, 'ticks').name('광축 눈금');
+fD.add(P, 'lineW', 1, 5, 0.5).name('선 굵기(px)');
+fD.add(P, 'theme', Object.keys(THEMES)).name('배경');
+fD.add(P, 'autoRotate').name('자동 회전');
+
+function syncGui() {
+  const s = P.source, bundle = s.includes('다발');
+  cShape.show(P.mode === MODES[0]);
+  cA.show(P.mode === MODES[1]); cB.show(P.mode === MODES[1]);
+  cMA.show(P.mode === MODES[2]); cMB.show(P.mode === MODES[2]);
+  const kinds = benches.map(B => B.E.kind), prism = kinds.includes('prism');
+  const curved = benches.some(B => B.E.kind === 'lens' || (B.E.kind === 'mirror' && !B.E.plane));
+  cN.show(kinds.includes('lens') || prism);
+  cR.show(curved); cAp.show(!prism || kinds.length > 1);
+  const scope = kinds.includes('scope');
+  cApex.show(prism); cWhite.show(prism); cMinDev.show(prism);
+  cF1.show(scope); cF2.show(scope); cStars.show(scope);
+  if (scope) cR.show(false);
+  cPat.show(bundle); cDen.show(bundle); cBR.show(bundle); cCol.show(bundle && !prism);
+  cDisp.show((bundle && P.colorMode === '파장(색수차)' && !prism) || (prism && P.white));
+  cTilt.show(s === '평행광 다발');
+  cSD.show(s === '점광원 다발'); cSH.show(s === '점광원 다발');
+  cOD.show(s.startsWith('물체')); cOH.show(s.startsWith('물체'));
+  [cRY, cRZ, cRP, cRW].forEach(c => c.show(s === '광선 하나'));
+  cSX.show(P.screen);
+}
+const refreshGui = () => gui.controllersRecursive().forEach(c => c.updateDisplay());
+gui.onChange(e => {
+  if (e.property === 'autoRotate') return;
+  if (e.property === 'source') { P.screen = P.source.includes('다발'); refreshGui(); }
+  if (e.property === 'screenX') { rebuildDynamic(); return; }
+  rebuild();
+  if (e.controller === cMode || e.controller === cShape) goView('persp');
+});
+
+/* ==================================================================
+   시점: 패널이 가리지 않는 빈 곳의 가운데에 장면이 오도록
+================================================================== */
+let panels = true, free = { L: 0, R: 0 };
+function updateViewOffset() {
+  free.L = panels && hud.children.length ? hud.getBoundingClientRect().right + 8 : 0;
+  free.R = panels ? innerWidth - gui.domElement.getBoundingClientRect().left + 8 : 0;
+  if (!panels || free.R > innerWidth) free.R = 0;
+  camera.setViewOffset(innerWidth, innerHeight, -(free.L - free.R) / 2, 0, innerWidth, innerHeight);
+  camera.updateProjectionMatrix();
+}
+const mirrorScene = () => benches.length && benches[0].E.kind === 'mirror';
+/* 옆·위 시점: 좁은 화각(거의 정사영)으로, 장면의 x 구간이 패널 사이 빈 곳에 꼭 맞게 */
+function fitDistance(fov, spanX, spanY) {
+  const Wf = Math.max(300, innerWidth - free.L - free.R), Hf = innerHeight - 110;
+  const ppu = Math.min(Wf / spanX, Hf / spanY);
+  return innerHeight / ppu / 2 / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+}
+function viewOf(name) {
+  const cmp = !single(), m = mirrorScene();
+  const pr = benches.length && benches[0].E.kind === 'prism';
+  const sc = benches.length && benches[0].E.kind === 'scope';
+  const cx = sc ? (benches[0].E.x1 + benches[0].E.x2) / 2 + 1 : pr ? 0 : m ? -6.5 : 3;
+  const spanX = sc ? 36 : pr ? 22 : m ? 30 : 42, spanY = cmp ? 20 : 11;
+  const sx = benches.length ? screenWorldX(benches[0].E) : P.screenX;
+  // 스크린 뒤에서 볼 때는 빛 점들의 가운데를 본다 (프리즘처럼 빛이 광축 밖에 맺힐 때)
+  const hs = benches.length ? benches[0].hits : [];
+  const yc = hs.length ? hs.reduce((t, h) => t + h.y, 0) / hs.length + (benches[0].g.position.y || 0) : (benches[0]?.g.position.y || 0);
+  return {
+    side:   { p: [cx, 0, fitDistance(12, spanX, spanY)], t: [cx, 0, 0], fov: 12 },
+    persp:  { p: sc ? [cx - 13, 8, 25] : pr ? [-7, 5, 13] : m ? [-19, cmp ? 9 : 6.5, cmp ? 22 : 15] : [-10, cmp ? 9 : 6.5, cmp ? 26 : 18], t: [cx, 0, 0], fov: 38 },
+    top:    { p: [cx, fitDistance(12, spanX, spanY), 0.01], t: [cx, 0, 0], fov: 12 },
+    source: { p: [-24, 2.2, 3.5], t: [m ? 0 : 4, 0, 0], fov: 38 },
+    screen: { p: [sx + (m ? -9 : 9), yc + 0.8, 1.4], t: [sx, yc, 0], fov: 38 },
+  }[name];
+}
+let tween = null;
+function goView(name, instant = false) {
+  const v = viewOf(name);
+  if (instant) { camera.position.set(...v.p); controls.target.set(...v.t); camera.fov = v.fov; camera.updateProjectionMatrix(); return; }
+  tween = { p0: camera.position.clone(), t0: controls.target.clone(), f0: camera.fov,
+            p1: V3(...v.p), t1: V3(...v.t), f1: v.fov, k: 0 };
+}
+document.querySelectorAll('#views button[data-view]').forEach(b => b.onclick = () => goView(b.dataset.view));
+function togglePanels() {
+  panels = !panels; document.body.classList.toggle('nopanel', !panels);
+  document.getElementById('panelBtn').textContent = panels ? '패널 숨기기 (H)' : '패널 보이기 (H)';
+  updateViewOffset();
+}
+document.getElementById('panelBtn').onclick = togglePanels;
+addEventListener('keydown', e => { if ((e.key === 'h' || e.key === 'H' || e.key === 'ㅗ') && !e.target.closest('input')) togglePanels(); });
+
+/* ==================================================================
+   스크린을 마우스로 끌기 (광축을 따라 이동)
+================================================================== */
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let drag = null, dragQueued = false;
+function pointerRay(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+}
+function pickScreen(e) {
+  pointerRay(e);
+  const meshes = benches.map(B => B.screenMesh).filter(Boolean);
+  const hit = raycaster.intersectObjects(meshes, false)[0];
+  return hit ? benches.find(B => B.screenMesh === hit.object) : null;
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const B = pickScreen(e);
+  if (!B) return;
+  // 광축을 품고 카메라를 향하는 평면 위에서 움직인다
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  const n = dir.clone().addScaledVector(V3(1, 0, 0), -dir.x);
+  if (n.lengthSq() < 1e-4) return;                                  // 광축 방향으로 볼 때는 끌 수 없음
+  drag = { B, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n.normalize(), V3(0, B.g.position.y, 0)) };
+  controls.enabled = false;
+  renderer.domElement.setPointerCapture(e.pointerId);
+  e.stopImmediatePropagation(); e.preventDefault();
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!drag) { renderer.domElement.style.cursor = pickScreen(e) ? 'ew-resize' : ''; return; }
+  pointerRay(e);
+  const p = raycaster.ray.intersectPlane(drag.plane, new THREE.Vector3());
+  if (!p) return;
+  P.screenX = +THREE.MathUtils.clamp(drag.B.E.out * p.x, 0.5, 24).toFixed(2);
+  if (!dragQueued) { dragQueued = true; requestAnimationFrame(() => { dragQueued = false; cSX.updateDisplay(); rebuildDynamic(); }); }
+});
+const endDrag = e => { if (!drag) return; drag = null; controls.enabled = true; try { renderer.domElement.releasePointerCapture(e.pointerId); } catch {} };
+renderer.domElement.addEventListener('pointerup', endDrag);
+renderer.domElement.addEventListener('pointercancel', endDrag);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
+  lineMats.forEach(m => m.resolution.set(innerWidth, innerHeight));
+  updateViewOffset();
+});
+
+/* URL로 처음 상태 지정 (예: ?mode=거울 비교 (오목·볼록)&source=물체 %2B 주요 광선 3개&view=side) */
+const params = new URLSearchParams(location.search);
+if (params.has('source')) P.screen = params.get('source').includes('다발');
+const applyParams = () => { for (const [k, v] of params) if (k in P) P[k] = typeof P[k] === 'number' ? +v : typeof P[k] === 'boolean' ? v === '1' || v === 'true' : v; };
+applyParams(); refreshGui(); rebuild();
+// 기구를 바꿀 때 들어가는 기본값(스크린 위치·입사각 등)보다 URL에 적은 값이 우선하도록 한 번 더
+if ([...params.keys()].some(k => k in P && k !== 'mode' && k !== 'shape')) { applyParams(); refreshGui(); rebuild(); }
+goView(params.get('view') || 'persp', true);
+
+const clock = new THREE.Clock();
+(function loop() {
+  const dt = Math.min(0.05, clock.getDelta());
+  if (tween) {
+    tween.k = Math.min(1, tween.k + dt / 1.1);
+    const s = tween.k * tween.k * (3 - 2 * tween.k);
+    camera.position.lerpVectors(tween.p0, tween.p1, s); controls.target.lerpVectors(tween.t0, tween.t1, s);
+    camera.fov = tween.f0 + (tween.f1 - tween.f0) * s; camera.updateProjectionMatrix();
+    if (tween.k >= 1) tween = null;
+  }
+  controls.autoRotate = P.autoRotate;
+  controls.update();
+  // 옆에서 볼 때 바닥이 띠처럼 보이지 않게: 시선이 수평에 가까우면 바닥을 숨긴다
+  const dv = camera.position.clone().sub(controls.target);
+  const flat = Math.abs(dv.y) / dv.length() < 0.12;
+  floor.visible = !flat; if (grid) grid.visible = !flat;
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
